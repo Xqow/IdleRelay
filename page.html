@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AfkRelay</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23ffb52e'/%3E%3Cpath fill='%233a2400' d='M2 7h4v1H2zM8 7h4v1H8zM5 10h4v1H5z'/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: light dark; --sky: light-dark(#d9f0fb, #2c2a58); --card: light-dark(#fffcf5, #2a2850); --edge: light-dark(#d8cdb4, #15142c); --line: light-dark(#e0d6c1, #423f70); --well: light-dark(#f3ecdd, #201e40); --ink: light-dark(#2a2640, #f5f2ff); --soft: light-dark(#5e5872, #bdb7dc); --button: light-dark(#f0e8d6, #3b3869); --button-edge: light-dark(#cbbd9d, #1b1a38); --go: light-dark(#c4ebb4, #2f6b45); --go-ink: light-dark(#17401c, #e9ffe6); --bad: light-dark(#7d1a14, #ffd9d2); --bad-soft: light-dark(#ffe0da, #5a2636); --focus: light-dark(#1d5fd1, #ffd36b) }
+* { box-sizing: border-box; margin: 0 } [hidden] { display: none !important }
+body { min-height: 100dvh; background: var(--sky); color: var(--ink); font: 500 16px/1.5 Nunito, 'Segoe UI', system-ui, sans-serif; padding: 24px 16px }
+main { max-width: 560px; margin: 0 auto; display: grid; gap: 16px }
+h1, h2 { font: 600 24px/1.2 Fredoka, 'Trebuchet MS', system-ui, sans-serif } h2 { font-size: 19px }
+.card { background: var(--card); border-radius: 20px; box-shadow: 0 4px 0 var(--edge); padding: 20px; display: grid; gap: 12px }
+small, .hint { font-size: 14px; line-height: 1.4; color: var(--soft) }
+.row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap }
+button { font-family: inherit; font-size: 16px; font-weight: 800; line-height: 1.2; color: var(--ink); min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--button); box-shadow: 0 3px 0 var(--button-edge); cursor: pointer }
+button.main { background: #ffb52e; box-shadow: 0 3px 0 #cf7f00; color: #3a2400 } button.stop { background: #c7372f; box-shadow: 0 3px 0 #83201b; color: #fff }
+button:active { translate: 0 3px; box-shadow: none } button:disabled { opacity: .5; cursor: not-allowed }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
+input { font: 700 20px/1.2 ui-monospace, Consolas, monospace; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); text-transform: uppercase }
+label { display: grid; gap: 6px; font-weight: 700 }
+.tag { display: inline-block; font-size: 14px; font-weight: 800; padding: 2px 10px; border-radius: 8px; background: var(--button) } .tag.on { background: var(--go); color: var(--go-ink) } .tag.bad { background: var(--bad-soft); color: var(--bad) }
+.error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 10px 14px; font-weight: 700 }
+ul { list-style: none; padding: 0; display: grid } li { padding: 10px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between } li:first-child { border: 0 } li span { min-width: 0; overflow-wrap: anywhere } li small { display: block } li > small { flex: none; text-align: right }
+</style>
+<main>
+  <h1>AfkRelay</h1>
+  <p id="error" class="error" role="alert" hidden></p>
+  <form id="pair" class="card" hidden>
+    <h2>Connect this computer</h2>
+    <p>On AfkConsole, open Connections, press "Add connection" and choose "My own internet". It shows a code.</p>
+    <label>Code<input id="code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" required></label>
+    <div><button class="main">Connect</button></div>
+  </form>
+  <section id="status" class="card" hidden>
+    <div class="row"><h2 id="name"></h2><span id="state" class="tag"></span></div>
+    <p id="says"></p>
+    <div class="row"><button id="pause"></button><small id="total"></small></div>
+  </section>
+  <section id="open" class="card" hidden>
+    <h2>Open right now</h2>
+    <ul id="streams"></ul>
+    <p id="none" class="hint">Nothing. Connections show up here when your accounts join a server.</p>
+  </section>
+  <section class="card">
+    <h2>What gets through</h2>
+    <p class="hint">Only Minecraft, only for your own AfkConsole accounts, and only to servers on the internet. Your home network, this computer and everything else are blocked by this program, whatever the website asks for.</p>
+    <div class="row"><button id="startup" hidden></button><button id="forget" hidden>Disconnect for good</button><button id="quit">Quit</button></div>
+    <small id="version"></small>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id), secret = location.hash.slice(1)
+let now = null, over = false
+const write = (node, text) => { if (node.textContent !== text) node.textContent = text }
+const size = n => n < 1e6 ? Math.round(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB'
+const since = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min' }
+function fail(text) { $('error').hidden = !text; write($('error'), text || '') }
+async function ask(what, body) {
+  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body) })
+  if (r.status === 403) throw Error('Open this page from the program: start AfkRelay again.')
+  const answer = await r.json()
+  if (!r.ok) throw Error(answer.error)
+  return answer
+}
+function show(s) {
+  now = s
+  const fresh = s.state === 'new' || s.state === 'refused'
+  $('pair').hidden = !fresh; $('status').hidden = $('open').hidden = $('forget').hidden = fresh
+  write($('name'), s.name || 'This computer')
+  const [tag, kind, says] = s.paused ? ['Paused', 'bad', 'Nothing gets through. Its accounts wait until you resume, or use the backup you chose.']
+    : s.state === 'on' ? ['Connected', 'on', 'Your accounts can join from this internet connection.'] : ['Connecting', '', s.problem || 'One moment.']
+  write($('state'), tag); $('state').className = 'tag ' + kind; write($('says'), says)
+  write($('pause'), s.paused ? 'Resume' : 'Pause'); $('pause').className = s.paused ? 'main' : 'stop'
+  write($('total'), size(s.total) + ' since the start')
+  $('none').hidden = s.streams.length > 0
+  const old = new Map([...$('streams').children].map(li => [li.id, li]))
+  for (const x of s.streams) {
+    const id = 's' + x.id
+    let li = old.get(id)
+    if (!li) { li = document.createElement('li'); li.id = id; const a = document.createElement('span'), b = document.createElement('small'), c = document.createElement('small'); a.textContent = x.label; b.textContent = x.address + ' ' + (x.kind === 'udp' ? 'UDP' : 'TCP'); a.append(b); li.append(a, c); $('streams').append(li) }
+    old.delete(id); write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down))
+  }
+  for (const li of old.values()) li.remove()
+  $('startup').hidden = s.startup === null || fresh; write($('startup'), s.startup ? 'Do not start with this computer' : 'Start with this computer')
+  write($('version'), 'Version ' + s.version + '. Website: ' + s.site)
+  if (s.state === 'refused') fail(s.problem)
+}
+const act = (button, what, body, done) => async e => {
+  e.preventDefault(); button.disabled = true; fail('')
+  try { const s = await ask(what, body()); show(s); done?.() } catch (error) { fail(error.message) } finally { button.disabled = false }
+}
+$('pair').onsubmit = e => act(e.submitter || $('pair').querySelector('button'), 'pair', () => ({ code: $('code').value }), () => { $('code').value = '' })(e)
+$('pause').onclick = act($('pause'), 'pause', () => ({ on: !now.paused }))
+$('startup').onclick = act($('startup'), 'startup', () => ({ on: !now.startup }))
+$('forget').onclick = e => { if (confirm('Disconnect this computer? Its accounts wait until you connect it again with a new code, or use the backup you chose.')) act($('forget'), 'forget', () => ({}))(e) }
+$('quit').onclick = act($('quit'), 'quit', () => ({}), () => { over = true; fail('AfkRelay is closed. You can close this page.') })
+async function refresh() { if (over) return; try { show(await ask('status')); if ($('error').dataset.gone) { delete $('error').dataset.gone; fail('') } } catch (error) { $('error').dataset.gone = 1; fail(error instanceof TypeError ? 'AfkRelay does not run. Start it again.' : error.message) } setTimeout(refresh, document.hidden ? 5000 : 1500) }
+refresh()
+</script>
