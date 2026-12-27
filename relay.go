@@ -46,6 +46,9 @@ type stream struct {
 	stop    func()
 }
 
+// inWindow is set once the program has a window of its own.
+var inWindow atomic.Bool
+
 // Relay is everything that runs. state: "new" (needs a code), "connecting", "on", "refused" (needs a new code).
 type Relay struct {
 	mu      sync.Mutex
@@ -57,8 +60,49 @@ type Relay struct {
 	streams map[int64]*stream
 	pending int
 	next    int64
+	about   about
+	events  []event
 	total   atomic.Int64
 	wake    chan struct{}
+}
+
+// about is what the website says about this connection. It only changes what the window shows, never what gets through.
+type about struct {
+	State    string `json:"state"` // checking, ready or failing; empty when the website did not say
+	Why      string `json:"why"`
+	Java     bool   `json:"java"`
+	Bedrock  bool   `json:"bedrock"`
+	Accounts int    `json:"accounts"`
+	Name     string `json:"name"`
+}
+
+// event is one line of "What happened" in the window.
+type event struct {
+	At   int64  `json:"at"`
+	Text string `json:"text"`
+}
+
+const mostEvents = 100
+
+// note writes down what happened, for the log and for the window. The caller must not hold r.mu.
+func (r *Relay) note(format string, a ...any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.noted(format, a...)
+}
+
+// noted is note for who holds r.mu already. The same line again only gets a new time.
+func (r *Relay) noted(format string, a ...any) {
+	text := fmt.Sprintf(format, a...)
+	log.Print(text)
+	if n := len(r.events); n > 0 && r.events[n-1].Text == text {
+		r.events[n-1].At = time.Now().UnixMilli()
+		return
+	}
+	r.events = append(r.events, event{time.Now().UnixMilli(), text})
+	if len(r.events) > mostEvents {
+		r.events = r.events[len(r.events)-mostEvents:]
+	}
 }
 
 func newRelay(c *Config) *Relay {
@@ -168,9 +212,12 @@ func (r *Relay) run(ctx context.Context) {
 				if errors.As(err, &no) && (no.code == 403 || no.code == 426) {
 					r.state, r.problem = "refused", no.reason
 				} else {
-					r.state, r.problem = "connecting", "The website cannot be reached right now. It tries again by itself."
+					r.state, r.problem = "connecting", "IdleClient cannot be reached right now. AfkRelay tries again by itself."
+					if err != nil {
+						log.Print(err)
+					}
 				}
-				log.Print(r.problem)
+				r.noted("%s", r.problem)
 			}
 			r.mu.Unlock()
 		}
@@ -212,9 +259,9 @@ func (r *Relay) connect(ctx context.Context, site, token string) error {
 		conn.Close()
 		return errors.New("replaced")
 	}
-	r.line, r.state, r.problem = l, "on", ""
+	r.line, r.state, r.problem, r.about = l, "on", "", about{}
+	r.noted("Connected to IdleClient.")
 	r.mu.Unlock()
-	log.Print("Connected to the website.")
 	done := make(chan struct{})
 	defer func() {
 		close(done)
@@ -275,6 +322,30 @@ func (r *Relay) heard(l *line, site, token string, m []json.RawMessage) {
 		r.config.save()
 		r.mu.Unlock()
 		r.isHome(hello.Home)
+	case text(m[0]) == "about" && len(m) > 1:
+		var now about
+		if json.Unmarshal(m[1], &now) != nil {
+			return
+		}
+		now.Why, now.Name = clean(now.Why), clean(now.Name)
+		r.mu.Lock()
+		was := r.about
+		r.about = now
+		if now.Name != "" {
+			r.config.Name = now.Name
+		}
+		if now.State != was.State {
+			switch now.State {
+			case "ready":
+				r.noted("Checked: it works for %s.", now.works())
+			case "failing":
+				r.noted("Checked: %s", now.Why)
+			}
+		}
+		if now.Accounts != was.Accounts {
+			r.noted("%s", now.uses())
+		}
+		r.mu.Unlock()
 	case text(m[0]) == "home" && len(m) > 1:
 		r.isHome(text(m[1]))
 	case text(m[0]) == "open" && len(m) > 5:
@@ -291,6 +362,26 @@ func (r *Relay) isHome(address string) {
 	if address != "" && !slices.Contains(r.home, address) && len(r.home) < 50 {
 		r.home = append(r.home, address)
 	}
+}
+
+func (a about) works() string {
+	switch {
+	case a.Java && a.Bedrock:
+		return "Java and Bedrock"
+	case a.Java:
+		return "Java"
+	}
+	return "Bedrock"
+}
+
+func (a about) uses() string {
+	switch a.Accounts {
+	case 0:
+		return "No account uses this connection any more."
+	case 1:
+		return "1 account uses this connection."
+	}
+	return fmt.Sprintf("%d accounts use this connection.", a.Accounts)
 }
 
 func clean(s string) string {
@@ -318,7 +409,7 @@ func (r *Relay) open(l *line, site, token, ticket, kind, address string, port in
 	r.mu.Unlock()
 	switch {
 	case err != nil || kind != "tcp" && kind != "udp" || strings.ContainsAny(ticket, "\r\n"):
-		log.Printf("Refused %s %s:%d", clean(kind), clean(address), port)
+		r.note("Refused a connection to %s:%d: only Minecraft servers on the internet are allowed.", clean(address), port)
 		fail(errRefused.Error())
 		return
 	case paused:
@@ -329,6 +420,9 @@ func (r *Relay) open(l *line, site, token, ticket, kind, address string, port in
 		return
 	}
 	out, err := net.DialTimeout(kind+"4", net.JoinHostPort(address, strconv.Itoa(port)), patience)
+	if u, ok := out.(*net.UDPConn); ok && err == nil {
+		u.SetReadBuffer(1 << 20) // a world arrives in bursts
+	}
 	if err != nil {
 		var slow net.Error
 		if errors.As(err, &slow) && slow.Timeout() {
@@ -385,7 +479,7 @@ func (r *Relay) tcp(s *stream, in, out net.Conn, port int) {
 		first = append(first, part[:n]...)
 		if v = start(first, port); v == no || v == more && (err != nil || len(first) > 20000) {
 			if len(first) > 0 {
-				log.Printf("Closed a connection to %s: it was not Minecraft.", s.Address)
+				r.note("Closed a connection to %s: it was not Minecraft.", s.Address)
 			}
 			return
 		}
@@ -418,7 +512,7 @@ func (r *Relay) udp(s *stream, in, out net.Conn) {
 			}
 			if !begun {
 				if !udpStart(data) {
-					log.Printf("Closed a connection to %s: it was not Minecraft.", s.Address)
+					r.note("Closed a connection to %s: it was not Minecraft.", s.Address)
 					return
 				}
 				begun = true
@@ -471,9 +565,9 @@ func (r *Relay) pause(on bool) error {
 	r.mu.Unlock()
 	if on {
 		r.drop()
-		log.Print("Paused.")
+		r.note("You paused it. Nothing gets through.")
 	} else {
-		log.Print("Goes on.")
+		r.note("You resumed it.")
 	}
 	if l != nil {
 		go l.send([]any{"paused", on})
@@ -496,7 +590,7 @@ func (r *Relay) pair(code string) error {
 	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		return errors.New("The website cannot be reached. Check your internet connection.")
+		return errors.New("IdleClient cannot be reached. Check your internet connection.")
 	}
 	defer response.Body.Close()
 	var answer struct{ Token, Name, Error string }
@@ -512,7 +606,8 @@ func (r *Relay) pair(code string) error {
 	}
 	r.mu.Lock()
 	r.config.Token, r.config.Name, r.config.Paused = answer.Token, answer.Name, false
-	r.state, r.problem = "connecting", ""
+	r.state, r.problem, r.about = "connecting", "", about{}
+	r.noted("You connected this computer as %s.", answer.Name)
 	err = r.config.save()
 	old := r.line
 	r.mu.Unlock()
@@ -527,11 +622,13 @@ func (r *Relay) pair(code string) error {
 func (r *Relay) forget() error {
 	r.mu.Lock()
 	r.config.Token, r.config.Name = "", ""
-	r.state, r.problem = "new", ""
+	r.state, r.problem, r.about = "new", "", about{}
+	r.noted("You disconnected this computer.")
 	err := r.config.save()
 	old := r.line
 	r.mu.Unlock()
 	if old != nil {
+		old.send([]any{"forgot"}) // the website makes the token worthless too
 		old.conn.Close()
 	}
 	r.drop()
@@ -548,6 +645,10 @@ type status struct {
 	Startup *bool        `json:"startup"`
 	Total   int64        `json:"total"`
 	Streams []streamView `json:"streams"`
+	About   about        `json:"about"`
+	Events  []event      `json:"events"`
+	Window  bool         `json:"window"` // shown in its own window, and not in the browser
+	Tray    bool         `json:"tray"`
 }
 type streamView struct {
 	ID      int64  `json:"id"`
@@ -563,7 +664,7 @@ func (r *Relay) status() status {
 	startup := startsWithComputer()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := status{State: r.state, Problem: r.problem, Name: r.config.Name, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}}
+	s := status{State: r.state, Problem: r.problem, Name: r.config.Name, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}, About: r.about, Events: append([]event{}, r.events...), Window: inWindow.Load(), Tray: hasTray}
 	for _, x := range r.streams {
 		s.Streams = append(s.Streams, streamView{x.ID, x.Label, x.Kind, x.Address, x.Since.UnixMilli(), x.Up.Load(), x.Down.Load()})
 	}

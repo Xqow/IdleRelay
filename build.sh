@@ -1,27 +1,35 @@
 #!/bin/bash
-# All files of a release: ./build.sh <version>. The same version and Go give the same files, except for the zip.
+# The files of a release, into dist/: ./build.sh <version>. A Mac makes the one for Macs, any other system all the rest.
 set -euo pipefail
 cd "$(dirname "$0")"; version=${1:?version}
-rm -rf dist; mkdir -p dist/work
-one() { CGO_ENABLED=0 GOOS=$1 GOARCH=$2 GOARM=${5:-} go build -trimpath -ldflags "-s -w -X main.version=$version ${4:-}" -o "$3" .; }
-one windows amd64 dist/afk-relay-windows.exe '-H windowsgui'
-one linux amd64 dist/afk-relay-linux
-one linux arm64 dist/afk-relay-pi
-one linux arm dist/afk-relay-pi-32bit '' 6
-one darwin amd64 dist/work/intel
-one darwin arm64 dist/work/apple
-# One file for both kinds of Mac: the two programs behind a short list of where they are.
-python3 - <<'PY'
-import struct, zipfile
-parts, at, head, body = [(0x01000007, 3, 'intel'), (0x0100000C, 0, 'apple')], 1 << 14, struct.pack('>II', 0xCAFEBABE, 2), b''
-for cpu, sub, name in parts:
-    data = open('dist/work/' + name, 'rb').read()
-    start = at + len(body)
-    head += struct.pack('>IIIII', cpu, sub, start, len(data), 14)
-    body += data + b'\0' * (-len(data) % (1 << 14))
-info = zipfile.ZipInfo('AfkRelay', (2026, 1, 1, 0, 0, 0))
-info.create_system, info.external_attr, info.compress_type = 3, 0o100755 << 16, zipfile.ZIP_DEFLATED
-with zipfile.ZipFile('dist/afk-relay-mac.zip', 'w') as z: z.writestr(info, head.ljust(at, b'\0') + body)
-PY
-rm -r dist/work
-(cd dist && sha256sum afk-relay-* > SHA256SUMS && ls -la)
+rm -rf dist; mkdir -p dist
+flags="-s -w -X main.version=$version"
+if [ "$(uname)" = Darwin ]; then
+  app=dist/AfkRelay.app/Contents; mkdir -p $app/MacOS $app/Resources dist/icon.iconset
+  export CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=12.0
+  GOARCH=amd64 CGO_CFLAGS='-arch x86_64' CGO_LDFLAGS='-arch x86_64' go build -trimpath -ldflags "$flags" -o dist/intel .
+  GOARCH=arm64 CGO_CFLAGS='-arch arm64' CGO_LDFLAGS='-arch arm64' go build -trimpath -ldflags "$flags" -o dist/apple .
+  lipo -create -output $app/MacOS/AfkRelay dist/intel dist/apple
+  for s in 16 32 128 256 512; do sips -z $s $s assets/app.png --out dist/icon.iconset/icon_${s}x$s.png > /dev/null; done
+  iconutil -c icns -o $app/Resources/AfkRelay.icns dist/icon.iconset
+  cat > $app/Info.plist <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>AfkRelay</string><key>CFBundleExecutable</key><string>AfkRelay</string><key>CFBundleIdentifier</key><string>net.xfirebox.afk-relay</string>
+<key>CFBundleIconFile</key><string>AfkRelay</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$version</string><key>CFBundleVersion</key><string>$version</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string><key>NSHighResolutionCapable</key><true/>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>
+PLIST
+  codesign --force --deep -s - dist/AfkRelay.app # without a certificate, but Apple chips want some signature
+  (cd dist && ditto -c -k --keepParent AfkRelay.app afk-relay-mac.zip); rm -r dist/intel dist/apple dist/icon.iconset
+else
+  one() { CGO_ENABLED=0 GOOS=$1 GOARCH=$2 GOARM=${5:-} go build -trimpath -ldflags "$flags ${4:-}" -o "$3" .; }
+  # The icon and the version that Windows shows.
+  (cd winres && go run github.com/tc-hib/go-winres@v0.3.3 make --in winres.json --out ../rsrc --arch amd64 --product-version "$version" --file-version "$version")
+  one windows amd64 dist/afk-relay-windows.exe '-H windowsgui'
+  one linux amd64 dist/afk-relay-linux
+  one linux arm64 dist/afk-relay-pi
+  one linux arm dist/afk-relay-pi-32bit '' 6
+fi

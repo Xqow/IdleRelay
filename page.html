@@ -3,98 +3,163 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AfkRelay</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23ffb52e'/%3E%3Cpath fill='%233a2400' d='M2 7h4v1H2zM8 7h4v1H8zM5 10h4v1H5z'/%3E%3C/svg%3E">
+<link rel="icon" href="/assets/icon.svg">
 <style>
-:root { color-scheme: light dark; --sky: light-dark(#d9f0fb, #2c2a58); --card: light-dark(#fffcf5, #2a2850); --edge: light-dark(#d8cdb4, #15142c); --line: light-dark(#e0d6c1, #423f70); --well: light-dark(#f3ecdd, #201e40); --ink: light-dark(#2a2640, #f5f2ff); --soft: light-dark(#5e5872, #bdb7dc); --button: light-dark(#f0e8d6, #3b3869); --button-edge: light-dark(#cbbd9d, #1b1a38); --go: light-dark(#c4ebb4, #2f6b45); --go-ink: light-dark(#17401c, #e9ffe6); --bad: light-dark(#7d1a14, #ffd9d2); --bad-soft: light-dark(#ffe0da, #5a2636); --focus: light-dark(#1d5fd1, #ffd36b) }
+@font-face { font-family: Fredoka; src: url(/assets/fredoka.woff2); font-weight: 300 700 }
+@font-face { font-family: Nunito; src: url(/assets/nunito.woff2); font-weight: 200 1000 }
+:root { color-scheme: light dark; --sky: light-dark(#d9f0fb, #2c2a58); --card: light-dark(#fffcf5, #2a2850); --edge: light-dark(#d8cdb4, #15142c); --line: light-dark(#e0d6c1, #423f70); --well: light-dark(#f3ecdd, #201e40); --ink: light-dark(#2a2640, #f5f2ff); --soft: light-dark(#5e5872, #bdb7dc); --button: light-dark(#f0e8d6, #3b3869); --button-edge: light-dark(#cbbd9d, #1b1a38); --button-hover: light-dark(#f8f2e4, #4a4680); --good: light-dark(#2f8a3c, #7fd98a); --wait: light-dark(#b26a00, #ffb52e); --bad: light-dark(#7d1a14, #ffd9d2); --bad-soft: light-dark(#ffe0da, #5a2636); --focus: light-dark(#1d5fd1, #ffd36b) }
 * { box-sizing: border-box; margin: 0 } [hidden] { display: none !important }
-body { min-height: 100dvh; background: var(--sky); color: var(--ink); font: 500 16px/1.5 Nunito, 'Segoe UI', system-ui, sans-serif; padding: 24px 16px }
-main { max-width: 560px; margin: 0 auto; display: grid; gap: 16px }
-h1, h2 { font: 600 24px/1.2 Fredoka, 'Trebuchet MS', system-ui, sans-serif } h2 { font-size: 19px }
-.card { background: var(--card); border-radius: 20px; box-shadow: 0 4px 0 var(--edge); padding: 20px; display: grid; gap: 12px }
-small, .hint { font-size: 14px; line-height: 1.4; color: var(--soft) }
-.row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap }
-button { font-family: inherit; font-size: 16px; font-weight: 800; line-height: 1.2; color: var(--ink); min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--button); box-shadow: 0 3px 0 var(--button-edge); cursor: pointer }
-button.main { background: #ffb52e; box-shadow: 0 3px 0 #cf7f00; color: #3a2400 } button.stop { background: #c7372f; box-shadow: 0 3px 0 #83201b; color: #fff }
-button:active { translate: 0 3px; box-shadow: none } button:disabled { opacity: .5; cursor: not-allowed }
+html, body { height: 100% }
+body { background: var(--sky); color: var(--ink); font: 600 15px/1.45 Nunito, 'Segoe UI', system-ui, sans-serif; display: grid; grid-template-rows: minmax(0, 1fr) auto; user-select: none; cursor: default }
+main { overflow: auto; scrollbar-gutter: stable both-edges; padding: 18px 8px } main > div { max-width: 520px; margin: 0 auto; display: grid; gap: 14px }
+h1, h2, .big { font: 600 20px/1.2 Fredoka, 'Trebuchet MS', system-ui, sans-serif } h2 { font-size: 17px }
+header { display: flex; align-items: center; gap: 10px } header img { width: 28px; image-rendering: pixelated } header small { margin-left: auto }
+.card { background: var(--card); border-radius: 20px; box-shadow: 0 4px 0 var(--edge); padding: 18px; display: grid; gap: 12px }
+small, .hint { font-size: 13.5px; line-height: 1.4; color: var(--soft) }
+.now { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center } .now p { grid-column: 2 }
+.light { width: 18px; height: 18px; border-radius: 5px; background: var(--wait) } .light[data-is=good] { background: var(--good) } .light[data-is=bad] { background: #c7372f } .light[data-is=paused] { background: var(--soft) }
+.light[data-is=wait] { animation: wait 1.2s ease-in-out infinite alternate } @keyframes wait { to { opacity: .35 } }
+.big { font-size: 22px }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+button { font: 800 15px/1.2 Nunito, 'Segoe UI', system-ui, sans-serif; color: var(--ink); min-height: 40px; padding: 0 16px 1px; border: 0; border-radius: 12px; background: var(--button); box-shadow: 0 3px 0 var(--button-edge); margin-bottom: 3px; cursor: pointer; transition: background .12s, translate .06s, box-shadow .06s } button:hover { background: var(--button-hover) }
+button.main { background: #ffb52e; box-shadow: 0 3px 0 #cf7f00; color: #3a2400 } button.main:hover { background: #ffc55a }
+button.quiet { background: none; box-shadow: none; color: var(--soft); padding: 0 10px } button.quiet:hover { background: var(--button) }
+button:active { translate: 0 3px; box-shadow: none } button:disabled { opacity: .55; cursor: default }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
-input { font: 700 20px/1.2 ui-monospace, Consolas, monospace; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); text-transform: uppercase }
-label { display: grid; gap: 6px; font-weight: 700 }
-.tag { display: inline-block; font-size: 14px; font-weight: 800; padding: 2px 10px; border-radius: 8px; background: var(--button) } .tag.on { background: var(--go); color: var(--go-ink) } .tag.bad { background: var(--bad-soft); color: var(--bad) }
+input[type=text] { font: 700 24px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 2px; text-align: center; width: 100%; min-height: 54px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); user-select: text }
+ol { padding-left: 20px; display: grid; gap: 6px } label.check { display: flex; gap: 10px; align-items: center; cursor: pointer } label.check input { width: 20px; height: 20px; accent-color: #ffb52e }
 .error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 10px 14px; font-weight: 700 }
-ul { list-style: none; padding: 0; display: grid } li { padding: 10px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between } li:first-child { border: 0 } li span { min-width: 0; overflow-wrap: anywhere } li small { display: block } li > small { flex: none; text-align: right }
+ul { list-style: none; padding: 0; display: grid } ul:empty { display: none } ul li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between } ul li:first-child { border: 0 } li span { min-width: 0; overflow-wrap: anywhere } li small, .check small { display: block } li > small { flex: none; text-align: right }
+#events li { justify-content: start } #events li > small { text-align: left; min-width: 60px; white-space: nowrap } #events { user-select: text }
+summary { cursor: pointer; font: 600 17px/1.2 Fredoka, 'Trebuchet MS', sans-serif } details.card { display: block } details[open] summary { margin-bottom: 8px }
+footer { background: var(--card); border-top: 1px solid var(--line); padding: 12px 18px 9px; display: flex; gap: 10px; align-items: center; justify-content: space-between } footer small { flex: 1 }
+dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 4px 0 var(--edge), 0 14px 44px #0007; padding: 20px; width: min(420px, calc(100vw - 32px)) } dialog::backdrop { background: #0007 } dialog > div { display: grid; gap: 12px } dialog .row { justify-content: end }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 </style>
-<main>
-  <h1>AfkRelay</h1>
+<main><div>
+  <header><img src="/assets/icon.svg" alt=""><h1>AfkRelay</h1><small id="name"></small></header>
   <p id="error" class="error" role="alert" hidden></p>
   <form id="pair" class="card" hidden>
     <h2>Connect this computer</h2>
-    <p>On AfkConsole, open Connections, press "Add connection" and choose "My own internet". It shows a code.</p>
-    <label>Code<input id="code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" required></label>
-    <div><button class="main">Connect</button></div>
+    <ol><li>On IdleClient, press "Add connection" and choose "My own internet".</li><li>Copy the code it shows and put it in here.</li></ol>
+    <input id="code" type="text" aria-label="Code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" maxlength="24" required>
+    <div class="row"><button class="main">Connect</button><button type="button" id="toSite">Open IdleClient</button></div>
   </form>
   <section id="status" class="card" hidden>
-    <div class="row"><h2 id="name"></h2><span id="state" class="tag"></span></div>
-    <p id="says"></p>
-    <div class="row"><button id="pause"></button><small id="total"></small></div>
+    <div class="now" role="status"><i id="light" class="light"></i><strong id="big" class="big"></strong><p id="says"></p></div>
+    <div class="row"><button id="choose" class="main">Choose accounts</button><button id="pause"></button></div>
   </section>
   <section id="open" class="card" hidden>
     <h2>Open right now</h2>
     <ul id="streams"></ul>
-    <p id="none" class="hint">Nothing. Connections show up here when your accounts join a server.</p>
+    <p id="none" class="hint">Nothing. When your accounts join a server, you see it here.</p>
+    <small id="total"></small>
   </section>
+  <details class="card" id="happened"><summary>What happened</summary><ul id="events"></ul></details>
   <section class="card">
     <h2>What gets through</h2>
-    <p class="hint">Only Minecraft, only for your own AfkConsole accounts, and only to servers on the internet. Your home network, this computer and everything else are blocked by this program, whatever the website asks for.</p>
-    <div class="row"><button id="startup" hidden></button><button id="forget" hidden>Disconnect for good</button><button id="quit">Quit</button></div>
+    <p class="hint">Only Minecraft, only for your own IdleClient accounts, and only to servers on the internet. This program blocks everything else, whatever the website asks for: your home network, this computer, all other sites.</p>
+    <label class="check" id="startupRow" hidden><input type="checkbox" id="startup"><span>Start with this computer<small id="startupHint"></small></span></label>
+    <div class="row"><button id="forget" hidden>Disconnect this computer</button></div>
     <small id="version"></small>
   </section>
-</main>
+</div></main>
+<footer><small id="stays"></small><button id="quit" class="quiet">Quit</button><button id="tray" hidden></button></footer>
+<dialog id="ask" aria-labelledby="askTitle"><div><strong class="big" id="askTitle"></strong><p id="askText"></p><div class="row" id="askButtons"></div></div></dialog>
 <script>
-const $ = id => document.getElementById(id), secret = location.hash.slice(1)
-let now = null, over = false
+const $ = id => document.getElementById(id), secret = location.hash.slice(1), mac = /Mac/.test(navigator.userAgent), place = mac ? 'menu bar' : 'tray'
+let now = null, over = false, timer
 const write = (node, text) => { if (node.textContent !== text) node.textContent = text }
 const size = n => n < 1e6 ? Math.round(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB'
 const since = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min' }
+const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 function fail(text) { $('error').hidden = !text; write($('error'), text || '') }
 async function ask(what, body) {
-  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body) })
+  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body) }).catch(() => { throw Error('AfkRelay does not run. Start it again.') })
   if (r.status === 403) throw Error('Open this page from the program: start AfkRelay again.')
   const answer = await r.json()
   if (!r.ok) throw Error(answer.error)
   return answer
 }
+/** What is going on, in one line and one sentence: [light, title, text]. */
+function says(s) {
+  const a = s.about, works = a.java && a.bedrock ? 'Java and Bedrock' : a.java ? 'Java' : 'Bedrock'
+  if (s.paused) return ['paused', 'Paused', 'Nothing gets through. Your accounts wait until you resume, or use the backup you chose.']
+  if (s.state !== 'on') return ['wait', 'Connecting ...', s.problem || 'One moment.']
+  if (a.state === 'checking') return ['wait', 'Checking ...', 'Connected. IdleClient tries out what works from here.']
+  if (a.state === 'failing') return ['bad', 'It does not work yet', (a.why || 'The check failed.') + ' It is checked again by itself.']
+  if (a.state !== 'ready') return ['good', 'Connected', 'Your accounts can join from this internet connection.']
+  return ['good', a.accounts ? 'Connected' : 'Almost done', a.accounts ? `${many(a.accounts, 'account')} ${a.accounts === 1 ? 'uses' : 'use'} this connection. It works for ${works}.` : `It works for ${works}. Now choose which accounts connect through this computer.`]
+}
+/** Keeps the rows that are there, so nothing jumps. */
+function rows(parent, items, id, make, update) {
+  const old = new Map([...parent.children].map(li => [li.dataset.id, li]))
+  items.forEach((x, i) => {
+    const key = String(id(x))
+    let li = old.get(key)
+    if (!li) { li = document.createElement('li'); li.dataset.id = key; make(li, x) }
+    old.delete(key); update(li, x)
+    if (parent.children[i] !== li) parent.insertBefore(li, parent.children[i] ?? null)
+  })
+  for (const li of old.values()) li.remove()
+}
+const el = (tag, text) => { const n = document.createElement(tag); n.textContent = text ?? ''; return n }
 function show(s) {
+  const first = !now
   now = s
   const fresh = s.state === 'new' || s.state === 'refused'
+  if (fresh && $('pair').hidden) setTimeout(() => $('code').focus())
   $('pair').hidden = !fresh; $('status').hidden = $('open').hidden = $('forget').hidden = fresh
-  write($('name'), s.name || 'This computer')
-  const [tag, kind, says] = s.paused ? ['Paused', 'bad', 'Nothing gets through. Its accounts wait until you resume, or use the backup you chose.']
-    : s.state === 'on' ? ['Connected', 'on', 'Your accounts can join from this internet connection.'] : ['Connecting', '', s.problem || 'One moment.']
-  write($('state'), tag); $('state').className = 'tag ' + kind; write($('says'), says)
-  write($('pause'), s.paused ? 'Resume' : 'Pause'); $('pause').className = s.paused ? 'main' : 'stop'
-  write($('total'), size(s.total) + ' since the start')
+  write($('name'), fresh ? '' : s.name)
+  const [light, big, text] = says(s)
+  $('light').dataset.is = light; write($('big'), big); write($('says'), text)
+  $('choose').hidden = s.paused || s.state !== 'on' || s.about.state !== 'ready' || s.about.accounts > 0
+  write($('pause'), s.paused ? 'Resume' : 'Pause'); $('pause').className = s.paused ? 'main' : ''
+  write($('total'), size(s.total) + ' since AfkRelay started'); $('total').hidden = s.total < 1000
   $('none').hidden = s.streams.length > 0
-  const old = new Map([...$('streams').children].map(li => [li.id, li]))
-  for (const x of s.streams) {
-    const id = 's' + x.id
-    let li = old.get(id)
-    if (!li) { li = document.createElement('li'); li.id = id; const a = document.createElement('span'), b = document.createElement('small'), c = document.createElement('small'); a.textContent = x.label; b.textContent = x.address + ' ' + (x.kind === 'udp' ? 'UDP' : 'TCP'); a.append(b); li.append(a, c); $('streams').append(li) }
-    old.delete(id); write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down))
-  }
-  for (const li of old.values()) li.remove()
-  $('startup').hidden = s.startup === null || fresh; write($('startup'), s.startup ? 'Do not start with this computer' : 'Start with this computer')
-  write($('version'), 'Version ' + s.version + '. Website: ' + s.site)
-  if (s.state === 'refused') fail(s.problem)
+  rows($('streams'), s.streams, x => x.id, (li, x) => { const a = el('span', x.label); a.append(el('small', x.address)); li.append(a, el('small')) }, (li, x) => write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down)))
+  rows($('events'), [...s.events].reverse(), x => x.at + x.text, (li, x) => li.append(el('small', new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', x.text)), () => {})
+  $('happened').hidden = !s.events.length
+  $('startupRow').hidden = s.startup === null || fresh; $('startup').checked = Boolean(s.startup)
+  write($('startupHint'), s.tray ? `Then it opens in the ${place}.` : 'Then it runs without opening this page.')
+  $('tray').hidden = !s.window; write($('tray'), mac ? 'Keep in the menu bar' : 'Minimize to tray')
+  write($('stays'), s.window ? '' : `Closing this page does not stop AfkRelay.${s.tray ? ` Its icon is in the ${place}.` : ''}`)
+  write($('version'), `Version ${s.version} · ${s.site.replace(/^https?:\/\//, '')}`)
+  if (s.state === 'refused' && $('error').hidden) fail(s.problem)
+  if (first) document.body.classList.add('ready')
 }
-const act = (button, what, body, done) => async e => {
-  e.preventDefault(); button.disabled = true; fail('')
-  try { const s = await ask(what, body()); show(s); done?.() } catch (error) { fail(error.message) } finally { button.disabled = false }
+const act = async (button, what, body, done) => {
+  if (button) button.disabled = true
+  fail('')
+  try { const s = await ask(what, body || {}); show(s); done?.() } catch (error) { fail(error.message) } finally { if (button) button.disabled = false }
 }
-$('pair').onsubmit = e => act(e.submitter || $('pair').querySelector('button'), 'pair', () => ({ code: $('code').value }), () => { $('code').value = '' })(e)
-$('pause').onclick = act($('pause'), 'pause', () => ({ on: !now.paused }))
-$('startup').onclick = act($('startup'), 'startup', () => ({ on: !now.startup }))
-$('forget').onclick = e => { if (confirm('Disconnect this computer? Its accounts wait until you connect it again with a new code, or use the backup you chose.')) act($('forget'), 'forget', () => ({}))(e) }
-$('quit').onclick = act($('quit'), 'quit', () => ({}), () => { over = true; fail('AfkRelay is closed. You can close this page.') })
-async function refresh() { if (over) return; try { show(await ask('status')); if ($('error').dataset.gone) { delete $('error').dataset.gone; fail('') } } catch (error) { $('error').dataset.gone = 1; fail(error instanceof TypeError ? 'AfkRelay does not run. Start it again.' : error.message) } setTimeout(refresh, document.hidden ? 5000 : 1500) }
+/** choices: [label, class, run]. Escape and the last one change nothing. */
+function question(title, text, choices) {
+  write($('askTitle'), title); write($('askText'), text)
+  $('askButtons').replaceChildren(...choices.map(([label, kind, run]) => { const b = el('button', label); b.className = kind; b.onclick = () => { $('ask').close(); run?.() }; return b }))
+  if (!$('ask').open) $('ask').showModal()
+}
+const leaves = () => now?.streams.length ? 'Accounts that use this connection leave the game.' : 'Your accounts cannot connect through this computer until you start it again.'
+const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => { over = true; clearTimeout(timer); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'AfkRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } })
+/** The window calls this when somebody clicks its X. */
+function askToClose() {
+  window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.afk?.postMessage('asked')
+  question('Keep AfkRelay running?', `In the ${place} it goes on working, and its icon shows that it is there. When you quit: ${leaves()[0].toLowerCase()}${leaves().slice(1)}`, [['Cancel', 'quiet'], ['Quit', '', quit], [mac ? 'Keep in the menu bar' : 'Minimize to tray', 'main', toTray]])
+}
+$('code').oninput = () => { const n = $('code'), at = n.selectionStart === n.value.length, clean = n.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); n.value = clean.length > 5 ? clean.slice(0, 5) + '-' + clean.slice(5) : clean; if (at) n.setSelectionRange(99, 99); fail('') }
+$('pair').onsubmit = e => { e.preventDefault(); if ($('code').value.length < 11) return fail('The code has 10 letters and digits.'); act(e.submitter, 'pair', { code: $('code').value }, () => { $('code').value = '' }) }
+$('toSite').onclick = $('choose').onclick = e => act(e.currentTarget, 'site')
+$('pause').onclick = () => act($('pause'), 'pause', { on: !now.paused })
+$('startup').onchange = () => act($('startup'), 'startup', { on: $('startup').checked })
+$('forget').onclick = () => question('Disconnect this computer?', 'Its accounts wait, or use the backup you chose. To connect it again you need a new code.', [['Cancel', 'quiet'], ['Disconnect', 'main', () => act($('forget'), 'forget')]])
+$('quit').onclick = () => question('Quit AfkRelay?', leaves(), [['Cancel', 'quiet'], ['Quit', 'main', quit]])
+$('tray').onclick = toTray
+async function refresh() {
+  clearTimeout(timer)
+  if (over) return
+  try { show(await ask('status')); if ($('error').dataset.gone) { delete $('error').dataset.gone; fail('') } } catch (error) { if (over) return; $('error').dataset.gone = 1; fail(error.message) }
+  if (!document.hidden) timer = setTimeout(refresh, 700)
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
 refresh()
 </script>

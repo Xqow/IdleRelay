@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -24,13 +25,16 @@ func TestPageIsOnlyForThisComputer(t *testing.T) {
 		method, path, host, secret string
 		code                       int
 	}{
-		{"GET", "/", "127.0.0.1:47826", "", 200}, {"GET", "/", "evil.example:47826", "", 404}, {"GET", "/api/status", "evil.example:47826", "secret", 404},
+		{"GET", "/", "127.0.0.1:47826", "", 200}, {"GET", "/", "evil.example:47826", "", 404}, {"GET", "/assets/icon.svg", "127.0.0.1:47826", "", 200}, {"GET", "/assets/../main.go", "127.0.0.1:47826", "", 400}, {"POST", "/api/quit", "127.0.0.1:47826", "", 403}, {"GET", "/api/status", "evil.example:47826", "secret", 404},
 		{"GET", "/api/status", "127.0.0.1:47826", "", 403}, {"GET", "/api/status", "127.0.0.1:47826", "wrong", 403}, {"GET", "/api/status", "127.0.0.1:47826", "secret", 200},
 		{"POST", "/api/pause", "127.0.0.1:47826", "", 403}, {"GET", "/api/pause", "127.0.0.1:47826", "secret", 404}, {"POST", "/api/nothing", "127.0.0.1:47826", "secret", 404},
 	} {
 		if got := ask(c.method, c.path, c.host, c.secret); got != c.code {
 			t.Errorf("%v: %d", c, got)
 		}
+	}
+	if s, _ := json.Marshal(r.status()); strings.Contains(string(s), `"events":null`) || strings.Contains(string(s), `"streams":null`) {
+		t.Error("the page needs lists, also empty ones", string(s))
 	}
 	if r.config.Paused {
 		t.Fatal("somebody else could pause it")

@@ -1,0 +1,55 @@
+# Builds everything, tries it on real Windows and Mac desktops, and makes a release out of a tag like v2.0.0.
+name: build
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go vet . && go test .
+      - run: ./build.sh "$(if [[ $GITHUB_REF == refs/tags/v* ]]; then echo "${GITHUB_REF_NAME#v}"; else echo 0.0.0; fi)"
+      - if: runner.os == 'macOS'
+        run: |
+          go build -o site tryout/site.go && (./site &)
+          tryout/mac.sh dist/AfkRelay.app
+      - if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with: { name: shots-mac, path: shots }
+      - uses: actions/upload-artifact@v4
+        with: { name: "files-${{ matrix.os }}", path: dist/afk-relay-* }
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test .
+      - uses: actions/download-artifact@v4
+        with: { name: files-ubuntu-latest, path: dist }
+      - shell: pwsh
+        run: |
+          go build -o site.exe tryout/site.go
+          Start-Process .\site.exe -WindowStyle Hidden
+          ./tryout/windows.ps1 (Resolve-Path dist\afk-relay-windows.exe)
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots-windows, path: shots }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: files-*, path: files, merge-multiple: true }
+      - run: cd files && sha256sum afk-relay-* > SHA256SUMS && gh release create "$GITHUB_REF_NAME" * --title "AfkRelay ${GITHUB_REF_NAME#v}" --notes-file ../NOTES.md
+        env: { GH_TOKEN: "${{ github.token }}" }

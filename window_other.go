@@ -1,0 +1,32 @@
+//go:build !windows && !darwin
+
+package main
+
+// Linux has no tray and no web view that every desktop comes with, so the window is a page in the browser there.
+
+import (
+	"context"
+	"log"
+)
+
+var hasTray = false
+
+var pageLink string
+
+func runWindow(ctx context.Context, _ *Relay, link string, _ func(), background bool) {
+	pageLink = link
+	log.Print("AfkRelay is here: " + link)
+	if !background {
+		browse(link)
+	}
+	<-ctx.Done()
+}
+
+func showWindow() {
+	if pageLink != "" {
+		browse(pageLink)
+	}
+}
+func hideWindow()           {}
+func complain(string)       {}
+func letOthersComeForward() {}

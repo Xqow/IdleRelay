@@ -1,4 +1,4 @@
-// AfkRelay lets your own AfkConsole accounts join Minecraft servers from your home internet connection, and nothing else. See README.md.
+// AfkRelay lets your own IdleClient accounts join Minecraft servers from your home internet connection, and nothing else. See README.md.
 package main
 
 import (
@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 )
 
@@ -67,10 +68,13 @@ func (c *Config) save() error {
 	return os.Rename(c.file+".new", c.file)
 }
 
+// Windows and macOS only talk to a window from the first thread of a program.
+func init() { runtime.LockOSThread() }
+
 func main() {
-	headless := flag.Bool("headless", false, "no page: for servers and a Raspberry Pi")
+	headless := flag.Bool("headless", false, "no window: for servers and a Raspberry Pi")
 	code := flag.String("code", "", "the code from the website, to connect this computer")
-	quiet := flag.Bool("background", false, "do not open the page in the browser")
+	quiet := flag.Bool("background", false, "start in the tray, without opening the window")
 	site := flag.String("site", "", "another website than "+usual)
 	folder := flag.String("config", "", "another folder for the settings")
 	pause := flag.Bool("pause", false, "start paused; without it a pause from before stays")
@@ -82,9 +86,10 @@ func main() {
 		return
 	}
 	log.SetFlags(log.Ldate | log.Ltime)
+	hasTray = hasTray && !*headless
 	config, err := loadConfig(*folder)
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	if *site != "" {
 		config.Site = *site
@@ -95,24 +100,38 @@ func main() {
 	relay := newRelay(config)
 	if *code != "" {
 		if err := relay.pair(*code); err != nil {
-			log.Fatal(err)
+			fatal(err)
 		}
-		log.Printf("This computer is connected as %s.", config.Name)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *headless {
 		if config.Token == "" {
-			log.Fatal("Add a relay on the website, then start this once with -headless -code AAAAA-AAAAA")
+			log.Fatal("Add a connection on IdleClient, then start this once with -headless -code AAAAA-AAAAA")
 		}
 		if config.Paused {
 			log.Print("Paused. Start it with -resume to go on.")
 		}
-	} else if already, err := servePage(relay, stop, !*quiet); already {
-		return // it runs already, and its page is open now
-	} else if err != nil {
-		log.Fatal(err)
+		relay.run(ctx)
+		relay.drop()
+		return
 	}
-	relay.run(ctx)
-	relay.drop()
+	link, already, err := servePage(relay, stop, !*quiet)
+	if already {
+		return // it runs already, and its window is open now
+	}
+	if err != nil {
+		fatal(err)
+	}
+	keepStartup()
+	done := make(chan struct{})
+	go func() { relay.run(ctx); relay.drop(); close(done) }()
+	runWindow(ctx, relay, link, stop, *quiet) // until the user quits
+	stop()
+	<-done
+}
+
+func fatal(err error) {
+	complain(err.Error())
+	log.Fatal(err)
 }

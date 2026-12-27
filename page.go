@@ -1,13 +1,12 @@
 package main
 
-// The page with the status and the pause button. It is only there for this computer, and only with the secret in its address:
+// What the window shows. It is a page that is only there for this computer, and only with the secret in its address:
 // other websites in your browser, and other users of this computer, cannot read it or press anything on it.
 
 import (
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/json"
-	"log"
 	"net"
 	"net/http"
 	"os/exec"
@@ -19,6 +18,9 @@ import (
 //go:embed page.html
 var page []byte
 
+//go:embed assets/*.woff2 assets/icon.svg
+var assets embed.FS
+
 const pageAddress = "127.0.0.1:47826"
 
 // order is what a button on the page sends.
@@ -27,35 +29,34 @@ type order struct {
 	On   bool
 }
 
-func servePage(r *Relay, quit func(), open bool) (already bool, err error) {
+// servePage returns the address of the page. already: AfkRelay runs, and was asked to show its window.
+func servePage(r *Relay, quit func(), open bool) (link string, already bool, err error) {
 	secret := r.config.Page
 	listener, err := net.Listen("tcp", pageAddress)
 	if err != nil {
-		if isOurs(secret) {
-			if open {
-				browse("http://" + pageAddress + "/#" + secret)
-			}
-			return true, nil
+		if askOther(secret, open) {
+			return "", true, nil
 		}
 		if listener, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
-			return false, err
+			return "", false, err
 		}
 	}
 	host := listener.Addr().String()
 	server := &http.Server{Handler: pageHandler(r, host, secret, quit), ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(listener)
-	link := "http://" + host + "/#" + secret
-	log.Print("The page of this relay: " + link)
-	if open {
-		browse(link)
-	}
-	return false, nil
+	return "http://" + host + "/#" + secret, false, nil
 }
 
-func isOurs(secret string) bool {
-	request, _ := http.NewRequest("GET", "http://"+pageAddress+"/api/status", nil)
+// askOther finds out whether the program on our address is AfkRelay of this user, and lets it show its window.
+func askOther(secret string, open bool) bool {
+	what, method := "status", "GET"
+	if open {
+		what, method = "open", "POST"
+		letOthersComeForward()
+	}
+	request, _ := http.NewRequest(method, "http://"+pageAddress+"/api/"+what, strings.NewReader("{}"))
 	request.Header.Set("X-Secret", secret)
-	response, err := (&http.Client{Timeout: 2 * time.Second}).Do(request)
+	response, err := (&http.Client{Timeout: 3 * time.Second}).Do(request)
 	if err != nil {
 		return false
 	}
@@ -82,6 +83,18 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 		"startup": func(b order) error {
 			return startWithComputer(b.On)
 		},
+		"open": func(order) error { // a second start of the program
+			showWindow()
+			return nil
+		},
+		"tray": func(order) error {
+			hideWindow()
+			return nil
+		},
+		"site": func(order) error {
+			browse(strings.TrimRight(r.status().Site, "/") + "/accounts")
+			return nil
+		},
 		"quit": func(order) error {
 			time.AfterFunc(300*time.Millisecond, quit)
 			return nil
@@ -93,7 +106,7 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		// A website that points its own name at this computer still sends that name.
 		if q.Host != host {
 			http.Error(w, "Not found.", 404)
@@ -102,6 +115,10 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 		if q.URL.Path == "/" && q.Method == "GET" {
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(page)
+			return
+		}
+		if file, ok := strings.CutPrefix(q.URL.Path, "/assets/"); ok && q.Method == "GET" {
+			http.ServeFileFS(w, q, assets, "assets/"+file)
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(q.Header.Get("X-Secret")), []byte(secret)) != 1 {
