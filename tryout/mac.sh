@@ -7,6 +7,7 @@ check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; failed=1; fi
 start "$1"; sleep 6; secret=$(python3 -c "import json;print(json.load(open('$folder/config.json'))['page'])")
 check 'it runs' 'kill -0 $pid'; check 'a window of its own' '[[ $(ask status) == *\"window\":true* ]]'; screencapture -x shots/1-new.png
 ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; check connected '[[ $(ask status) == *\"state\":\"on\"* ]]'; screencapture -x shots/2-connected.png
+osascript -e 'tell application "System Events" to click button 1 of window 1 of process "AfkRelay"'; sleep 3; check 'the red button only asks' 'kill -0 $pid'; screencapture -x shots/2-close.png
 ask tray '{}' > /dev/null; sleep 2; check 'only in the menu bar, still running' 'kill -0 $pid && [[ $(ask status) == *\"state\":\"on\"* ]]'; screencapture -x shots/3-menubar.png
 ask open '{}' > /dev/null; sleep 2; screencapture -x shots/4-again.png
 ask quit '{}' > /dev/null; sleep 3; check quits '! kill -0 $pid 2>/dev/null'

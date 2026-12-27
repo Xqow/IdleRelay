@@ -183,7 +183,7 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	setTimer.Call(w.handle, timerTray, 1000, 0)
 	context.AfterFunc(ctx, func() { post(wmQuit) })
 	if background {
-		w.balloon("AfkRelay started with Windows", "It is here in the tray. Click the icon to open it.")
+		w.balloon("AfkRelay started with Windows", "Its icon is next to the clock, maybe behind the small arrow. Click it to open the window.")
 	} else {
 		w.open()
 	}
@@ -282,7 +282,7 @@ func (w *window) hide() {
 	show.Call(w.handle, 0)
 	if !w.toldInTray {
 		w.toldInTray = true
-		w.balloon("AfkRelay is in the tray", "It goes on running. Click its icon to open it, or right-click to pause or quit.")
+		w.balloon("AfkRelay is in the tray", "It goes on running. Its icon is next to the clock, maybe behind the small arrow. Click it to open the window, right-click it to pause or quit.")
 	}
 }
 

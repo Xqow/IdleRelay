@@ -9,7 +9,7 @@ $folder = Join-Path $env:TEMP ('relay' + (Get-Random))
 $failed = $false
 function Shot($name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\shots\$name.png") }
 function Check($what, $ok) { if ($ok) { "ok    $what" } else { "FAIL  $what"; $script:failed = $true } }
-function Seen { [W]::IsWindowVisible([W]::FindWindow('AfkRelayWindow', $null)) }
+function Seen { [W]::IsWindowVisible([W]::FindWindow('AfkRelayWindow', 'AfkRelay')) }
 $arguments = @('-config', $folder, '-site', 'http://127.0.0.1:18811')
 $p = Start-Process $Program $arguments -PassThru
 Start-Sleep 8
@@ -23,7 +23,7 @@ Ask 'pair' '{"code":"AAAAA-AAAAA"}' | Out-Null
 Start-Sleep 3
 Check 'connected' ((Ask 'status').state -eq 'on')
 Shot 2-connected
-[W]::PostMessage([W]::FindWindow('AfkRelayWindow', $null), 0x10, 0, 0) | Out-Null
+[W]::PostMessage([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 0x10, 0, 0) | Out-Null
 Start-Sleep 3
 Check 'the X only asks' ((Seen) -and -not $p.HasExited)
 Shot 3-close
@@ -31,6 +31,16 @@ Ask 'tray' '{}' | Out-Null
 Start-Sleep 2
 Check 'in the tray, still running' (-not (Seen) -and -not $p.HasExited -and (Ask 'status').state -eq 'on')
 Shot 4-tray
+[W]::PostMessage([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 0x8001, 0, 0x205) | Out-Null
+Start-Sleep 2
+Shot 4-menu
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep 1
+[W]::PostMessage([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 0x8001, 0, 0x202) | Out-Null
+Start-Sleep 2
+Check 'a click on the icon opens it' (Seen)
+Ask 'tray' '{}' | Out-Null
+Start-Sleep 1
 $again = Start-Process $Program $arguments -PassThru
 Start-Sleep 3
 Check 'a second start only opens the window' ((Seen) -and $again.HasExited)

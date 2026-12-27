@@ -144,7 +144,7 @@ const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () =>
 /** The window calls this when somebody clicks its X. */
 function askToClose() {
   window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.afk?.postMessage('asked')
-  question('Keep AfkRelay running?', `In the ${place} it goes on working, and its icon shows that it is there. When you quit: ${leaves()[0].toLowerCase()}${leaves().slice(1)}`, [['Cancel', 'quiet'], ['Quit', '', quit], [mac ? 'Keep in the menu bar' : 'Minimize to tray', 'main', toTray]])
+  question('Keep AfkRelay running?', `In the ${place} it goes on working. ${mac ? 'Its icon is at the top of the screen.' : 'Its icon is next to the clock, maybe behind the small arrow.'} When you quit: ${leaves()[0].toLowerCase()}${leaves().slice(1)}`, [['Cancel', 'quiet'], ['Quit', '', quit], [mac ? 'Keep in the menu bar' : 'Minimize to tray', 'main', toTray]])
 }
 $('code').oninput = () => { const n = $('code'), at = n.selectionStart === n.value.length, clean = n.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); n.value = clean.length > 5 ? clean.slice(0, 5) + '-' + clean.slice(5) : clean; if (at) n.setSelectionRange(99, 99); fail('') }
 $('pair').onsubmit = e => { e.preventDefault(); if ($('code').value.length < 11) return fail('The code has 10 letters and digits.'); act(e.submitter, 'pair', { code: $('code').value }, () => { $('code').value = '' }) }
