@@ -29,7 +29,7 @@ The warnings come because the files are not signed; a certificate costs money ev
 
 Without a screen, `-install` and `-uninstall` do the same as the buttons.
 
-**Updates** come by themselves. It asks GitHub for the newest release after it starts and every six hours, checks the download against the checksums of the release, and starts it once before it takes the place of the old one. A restart happens when nothing is open and you are not looking at the window, or after a day at most; accounts that are on then join again. "Restart now" does it at once, and "Update by itself" turns it off. The checksums come from the same release as the files: whoever can publish a release here can change what runs on your computer.
+**Updates** come by themselves. Click the version in the bottom-left corner to open the Updates page: see your current version, check for updates by hand, install an update, or toggle automatic updates. With automatic updates on, it asks GitHub rarely (after starting and about every twelve hours), checks the download against the release's checksums, and starts it once before taking the place of the old one. A restart happens when nothing is open and you are not looking at the window, or after a day at most; accounts that are on then join again. With automatic updates off, no automatic checks run at all, and you can still check and update by hand. The checksums come from the same release as the files: whoever can publish a release here can change what runs on your computer.
 
 Versions up to 2.2.0 cannot update: get the newest download once.
 
@@ -50,6 +50,12 @@ A server that bans your IP address bans everybody who uses it, so only add peopl
 On Linux it opens a page in your browser instead of a window. Closing that page does not stop the program, "Quit" does. Nobody but you can open the page. For a computer without a screen use `-headless`; `-pause` and `-resume` do the same there. `-help` lists the rest.
 
 Every version is tried on real Windows and Mac desktops before it is released, see `tryout/`.
+
+## Local Minecraft detection (opt-in)
+
+Off by default. While it is off, none of the detection code runs: no process checks, no timers, no goroutines, and no extra messages.
+
+If you turn it on under **Local Minecraft**, IdleRelay checks only running Java processes owned by your user via native OS APIs (`NtQueryInformationProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` on Windows, `libproc` and `sysctl` on macOS, `/proc` on Linux—no shell commands, no memory reading, no admin rights, no launcher token files). It extracts only the Minecraft Java player name (explicitly skipping `--accessToken` and zeroing buffers immediately) and sends only that player name to IdleClient so auto-reconnect pauses while you play locally, then waits your chosen delay (default 60 seconds) after you close the game. Works with the official launcher, Modrinth, CurseForge, Prism Launcher, MultiMC, and similar Java launchers. Bedrock Edition does not expose the signed-in account cleanly without reading protected system data, so IdleRelay does not detect it.
 
 ## What it lets through
 

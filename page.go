@@ -27,9 +27,11 @@ const pageAddress = "127.0.0.1:47826"
 
 // order is what a button on the page sends.
 type order struct {
-	Code string
-	Key  int64
-	On   bool
+	Code  string
+	Key   int64
+	On    bool
+	Delay *int
+	View  string
 }
 
 // servePage returns the address of the page. already: IdleRelay runs, and was asked to show its window.
@@ -144,29 +146,33 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 			time.AfterFunc(1500*time.Millisecond, quit) // the website hears of it first
 			return nil
 		},
+		"check": func(order) error {
+			return r.check(context.Background(), false)
+		},
 		"update": func(order) error {
-			r.mu.Lock()
-			ready := r.update.Ready
-			r.mu.Unlock()
-			if !ready {
-				if err := r.check(context.Background(), true); err != nil {
-					return err
-				}
-			}
-			r.mu.Lock()
-			ready = r.update.Ready
-			r.mu.Unlock()
-			if ready {
-				r.restartInto(handover{program: self, shown: true, updated: true})
-			}
-			return nil
+			return r.applyUpdate(context.Background())
 		},
 		"auto": func(b order) error {
 			r.mu.Lock()
-			defer r.mu.Unlock()
 			r.config.NoUpdates = !b.On
 			r.touch()
-			return r.config.save()
+			err := r.config.save()
+			r.mu.Unlock()
+			r.wakeAuto()
+			return err
+		},
+		"local": func(b order) error {
+			return r.setLocal(b.On, b.Delay)
+		},
+		"view": func(b order) error {
+			if b.View != "" && b.View != "main" && b.View != "updates" {
+				return nil
+			}
+			r.mu.Lock()
+			r.view = b.View
+			r.touch()
+			r.mu.Unlock()
+			return nil
 		},
 		"quit": func(order) error {
 			time.AfterFunc(300*time.Millisecond, quit)

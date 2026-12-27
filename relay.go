@@ -52,23 +52,27 @@ var inWindow atomic.Bool
 
 // Relay is everything that runs. One computer can serve several people: each has a link of their own, made with a code of their own.
 type Relay struct {
-	mu      sync.Mutex
-	config  *Config
-	ctx     context.Context // nil before run
-	links   []*link
-	next    int64     // for links and streams
-	after   *handover // who takes over when this program ends
-	quit    func()
-	removed bool // the user removes the program
-	update  update
-	home    []string
-	streams map[int64]*stream
-	pending int
-	events  []event
-	notice  string // why there is no connection any more, for who opens the window then
-	total   atomic.Int64
-	change  int64         // counts what the window should show anew
-	changed chan struct{} // closed at the next change
+	mu           sync.Mutex
+	config       *Config
+	ctx          context.Context // nil before run
+	links        []*link
+	next         int64     // for links and streams
+	after        *handover // who takes over when this program ends
+	quit         func()
+	removed      bool // the user removes the program
+	update       update
+	autoWake     chan struct{}
+	localStop    func()
+	localPlayers []localPlayer
+	view         string
+	home         []string
+	streams      map[int64]*stream
+	pending      int
+	events       []event
+	notice       string // why there is no connection any more, for who opens the window then
+	total        atomic.Int64
+	change       int64         // counts what the window should show anew
+	changed      chan struct{} // closed at the next change
 }
 
 // link is the connection of one IdleClient user. state: "connecting", "on" or "refused".
@@ -172,7 +176,7 @@ func (r *Relay) notedFor(k *link, format string, a ...any) {
 }
 
 func newRelay(c *Config) *Relay {
-	r := &Relay{config: c, streams: map[int64]*stream{}, changed: make(chan struct{}), quit: func() {}}
+	r := &Relay{config: c, streams: map[int64]*stream{}, changed: make(chan struct{}), autoWake: make(chan struct{}, 1), quit: func() {}}
 	for _, one := range c.Connections {
 		r.add(one)
 	}
@@ -304,8 +308,14 @@ func (r *Relay) run(ctx context.Context) {
 	for _, k := range r.links {
 		r.start(k)
 	}
+	if r.config.DetectLocal {
+		r.startLocalLocked()
+	}
 	r.mu.Unlock()
 	<-ctx.Done()
+	r.mu.Lock()
+	r.stopLocalLocked()
+	r.mu.Unlock()
 	r.drop(nil)
 }
 
@@ -354,9 +364,14 @@ func (r *Relay) connect(k *link) error {
 	if r.config.Paused {
 		paused = "1"
 	}
+	detectLocal := r.config.DetectLocal
 	site := r.config.Site
 	r.mu.Unlock()
-	conn, err := call(site, map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version})
+	headers := map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version}
+	if detectLocal {
+		headers["X-Local"] = "1"
+	}
+	conn, err := call(site, headers)
 	if err != nil {
 		return err
 	}
@@ -370,9 +385,19 @@ func (r *Relay) connect(k *link) error {
 	k.line, k.state, k.problem, k.about = l, "on", "", about{}
 	r.notedFor(k, "Connected to IdleClient.")
 	late := r.config.Paused != (paused == "1") // pressed while it connected
+	sendLocal := r.config.DetectLocal
+	var players []localPlayer
+	var delay int
+	if sendLocal {
+		players = append([]localPlayer{}, r.localPlayers...)
+		delay = r.config.localDelaySeconds()
+	}
 	r.mu.Unlock()
 	if late {
 		l.send([]any{"paused", paused == "0"})
+	}
+	if sendLocal {
+		l.send([]any{"local", players, delay})
 	}
 	done := make(chan struct{})
 	defer func() {
@@ -789,6 +814,8 @@ type status struct {
 	Installed   bool         `json:"installed"`
 	AutoUpdate  bool         `json:"autoUpdate"`
 	Update      update       `json:"update"`
+	Local       localStatus  `json:"local"`
+	View        string       `json:"view,omitempty"`
 }
 type linkView struct {
 	Key     int64  `json:"key"`
@@ -831,7 +858,19 @@ func (r *Relay) status() status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, _ := r.state()
-	s := status{Change: r.change, State: state, Notice: r.notice, Connections: []linkView{}, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}, Events: append([]event{}, r.events...), Window: inWindow.Load(), Tray: hasTray, System: runtime.GOOS, Place: appPath(), Installed: installed, AutoUpdate: !r.config.NoUpdates, Update: r.update}
+	players := []localPlayer{}
+	if r.config.DetectLocal && len(r.localPlayers) > 0 {
+		players = append(players, r.localPlayers...)
+	}
+	s := status{
+		Change: r.change, State: state, Notice: r.notice, Connections: []linkView{}, Site: r.config.Site,
+		Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(),
+		Streams: []streamView{}, Events: append([]event{}, r.events...), Window: inWindow.Load(),
+		Tray: hasTray, System: runtime.GOOS, Place: appPath(), Installed: installed,
+		AutoUpdate: !r.config.NoUpdates, Update: r.update,
+		Local: localStatus{On: r.config.DetectLocal, Delay: r.config.localDelaySeconds(), Players: players, Supported: localDetectSupported},
+		View:  r.view,
+	}
 	for _, k := range r.links {
 		s.Connections = append(s.Connections, linkView{k.key, k.Name, k.User, k.state, k.problem, k.about})
 	}

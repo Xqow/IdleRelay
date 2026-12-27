@@ -23,7 +23,7 @@ var releases = "https://github.com/Xqow/IdleRelay/releases" // -updates changes 
 
 const (
 	firstCheck = 15 * time.Second
-	nextCheck  = 6 * time.Hour
+	nextCheck  = 12 * time.Hour
 	mostWait   = 24 * time.Hour
 	largest    = 100 << 20
 )

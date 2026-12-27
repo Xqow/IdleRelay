@@ -7,7 +7,9 @@ ask() { curl -s -m 20 -H "X-Secret: $secret" ${2:+-d "$2"} "http://127.0.0.1:478
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; failed=1; fi; }
 start "$1"; sleep 6; secret=$(python3 -c "import json;print(json.load(open('$folder/config.json'))['page'])")
 check 'it runs' 'kill -0 $pid'; check 'a window of its own' '[[ $(ask status) == *\"window\":true* ]]'; screencapture -x shots/1-new.png
-ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; check connected '[[ $(ask status) == *\"state\":\"on\"* ]]'; screencapture -x shots/2-connected.png
+ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; check connected '[[ $(ask status) == *\"state\":\"on\"* ]]'; check 'local off by default' '[[ $(ask status) == *\"on\":false* ]]'; screencapture -x shots/2-connected.png
+ask view '{"view":"updates"}' > /dev/null; sleep 2; screencapture -x shots/2-updates.png
+ask view '{"view":"main"}' > /dev/null; sleep 1
 ask pair '{"code":"BBBBB-BBBBB"}' > /dev/null; sleep 3; check 'a second person' '[[ $(ask status | grep -o "\"state\":\"on\"" | wc -l) -eq 3 ]]'; screencapture -x shots/2-two.png
 views() { pgrep -f com.apple.WebKit.WebContent | wc -l; }; memory() { footprint -p $pid 2>/dev/null | grep -o 'Footprint: [0-9]* [KM]B' | head -1; }
 open=$(views); echo "      window open: $(memory) and $open web processes"

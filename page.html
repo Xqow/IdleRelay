@@ -12,7 +12,7 @@
 html, body { height: 100% }
 body { background: var(--sky); color: var(--ink); font: 600 15px/1.45 Nunito, 'Segoe UI', system-ui, sans-serif; display: grid; grid-template-rows: minmax(0, 1fr) auto; user-select: none; cursor: default }
 main { overflow: auto; scrollbar-gutter: stable both-edges; padding: 18px 8px } main > div { max-width: 520px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px }
-#place { overflow-wrap: anywhere }
+#place, #updPlace { overflow-wrap: anywhere }
 h1, h2, .big { font: 600 20px/1.2 Fredoka, 'Trebuchet MS', system-ui, sans-serif } h2 { font-size: 17px }
 header { display: flex; align-items: center; gap: 10px } header img { width: 28px; image-rendering: pixelated } header small { margin-left: auto }
 .card { background: var(--card); border-radius: 20px; box-shadow: 0 4px 0 var(--edge); padding: 18px; display: grid; gap: 12px }
@@ -28,23 +28,32 @@ button.quiet { background: none; box-shadow: none; color: var(--soft); padding: 
 button:active { translate: 0 3px; box-shadow: none } button:disabled { opacity: .55; cursor: default }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
 .code { font: 700 24px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 2px; text-align: center; width: 100%; min-height: 54px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); user-select: text }
-ol { padding-left: 20px; display: grid; gap: 6px } label.check { display: flex; gap: 10px; align-items: center; cursor: pointer } label.check input { flex: none; width: 20px; height: 20px; accent-color: #ffb52e }
+.num { font: 700 15px/1.2 Nunito, 'Segoe UI', system-ui, sans-serif; width: 84px; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 2px solid var(--line); background: var(--well); color: var(--ink); text-align: center; user-select: text }
+ol { padding-left: 20px; display: grid; gap: 6px } label.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer } label.check input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: #ffb52e }
+.local-details { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line) }
+.local-now { display: flex; gap: 10px; align-items: center; background: var(--well); border-radius: 12px; padding: 10px 12px; font-size: 14px }
+.local-now .light { flex: none; width: 12px; height: 12px; border-radius: 4px }
+.delay-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px }
 .error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 10px 14px; font-weight: 700 }
 ul { list-style: none; padding: 0; display: grid } ul:empty { display: none } ul li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between } ul li:first-child { border: 0 } li span { min-width: 0; overflow-wrap: anywhere } li small, .check small { display: block } li > small { flex: none; text-align: right }
 #people li { align-items: center } #people span { flex: 1 } #people .light { flex: none; width: 14px; height: 14px } #people button { min-height: 34px; padding: 0 12px 1px; font-size: 14px }
 #events li { justify-content: start } #events li > small { text-align: left; min-width: 60px; white-space: nowrap } #events { user-select: text }
 summary { cursor: pointer; font: 600 17px/1.2 Fredoka, 'Trebuchet MS', sans-serif } details.card { display: block } details[open] summary { margin-bottom: 8px }
-footer { background: var(--card); border-top: 1px solid var(--line); padding: 12px 18px 9px; display: flex; gap: 10px; align-items: center; justify-content: space-between } footer small { flex: 1 }
+footer { background: var(--card); border-top: 1px solid var(--line); padding: 10px 14px 8px; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap } footer small { flex: 1; min-width: 0 }
+.ver-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 10px; font-size: 13.5px; font-weight: 700; margin-bottom: 0 }
+.ver-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); flex: none }
+.subhead { display: flex; align-items: center; gap: 8px } .subhead button { min-height: 34px; margin-bottom: 0 }
 dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 4px 0 var(--edge), 0 14px 44px #0007; padding: 20px; width: min(420px, calc(100vw - 32px)) } dialog::backdrop { background: #0007 } dialog > div, dialog > form { display: grid; gap: 12px } dialog .row { justify-content: end }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 </style>
-<main><div>
+<main>
+<div id="mainView">
   <header><img src="/assets/icon.svg" alt=""><h1>IdleRelay</h1><small id="name"></small></header>
   <p id="error" class="error" role="alert" hidden></p>
   <section id="updateCard" class="card" hidden>
     <h2 id="updateTitle"></h2>
     <p id="updateText" class="hint"></p>
-    <div class="row"><button id="updateNow"></button></div>
+    <div class="row"><button id="updateNow"></button><button id="updateDetails" class="quiet">Update settings</button></div>
   </section>
   <section id="installCard" class="card" hidden>
     <h2>Install IdleRelay</h2>
@@ -73,6 +82,15 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
     <p id="none" class="hint">Nothing. When your accounts join a server, you see it here.</p>
     <small id="total"></small>
   </section>
+  <section id="localCard" class="card" hidden>
+    <h2>Local Minecraft</h2>
+    <label class="check"><input type="checkbox" id="detectLocal"><span>Pause auto-reconnect while playing on this PC<small>Off by default. Checks only running Java processes on this PC for Minecraft Java Edition and sends only the active player name to IdleClient, so auto-reconnect waits while you play. Never reads access tokens, passwords or other programs. Does not detect Bedrock Edition.</small></span></label>
+    <div id="localDetails" class="local-details" hidden>
+      <div class="local-now"><i id="localLight" class="light"></i><span id="localNow"></span></div>
+      <div class="delay-row"><label for="localDelay">Wait after closing Minecraft:</label><input id="localDelay" class="num" type="number" min="0" max="1800" step="10" value="60"><span>seconds</span></div>
+      <small>Default is 60 seconds (0 to 1800). You can still join by hand on IdleClient at any time.</small>
+    </div>
+  </section>
   <details class="card" id="happened"><summary>What happened</summary><ul id="events"></ul></details>
   <section class="card">
     <h2>What gets through</h2>
@@ -81,13 +99,32 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
   <section class="card">
     <h2>This program</h2>
     <label class="check" id="startupRow" hidden><input type="checkbox" id="startup"><span>Start with this computer<small id="startupHint"></small></span></label>
-    <label class="check"><input type="checkbox" id="auto"><span>Update by itself<small>New versions come from GitHub and start when nothing is open, after a day at most.</small></span></label>
     <small id="version"></small>
     <small id="place"></small>
-    <div class="row"><button id="look">Check for updates</button><button id="uninstall" class="quiet" hidden>Remove IdleRelay</button></div>
+    <div class="row"><button id="uninstall" class="quiet" hidden>Remove IdleRelay</button></div>
   </section>
-</div></main>
-<footer><small id="stays"></small><button id="quit" class="quiet">Quit</button><button id="tray" hidden></button></footer>
+</div>
+<div id="updatesView" hidden>
+  <div class="subhead"><button id="backMain" class="quiet" type="button">← Back</button><h1>Updates</h1></div>
+  <p id="updError" class="error" role="alert" hidden></p>
+  <section class="card">
+    <div class="now" role="status"><i id="updLight" class="light"></i><strong id="updBig" class="big"></strong><p id="updSays"></p></div>
+    <small id="updVersion"></small>
+    <small id="updPlace"></small>
+    <div class="row"><button id="updCheck" type="button">Check for updates</button><button id="updGo" class="main" type="button" hidden></button></div>
+  </section>
+  <section class="card">
+    <h2>Automatic updates</h2>
+    <label class="check"><input type="checkbox" id="auto"><span>Update automatically<small>Checks GitHub rarely (about twice a day) and restarts when nothing is open and this window is away, or after a day at most. Turn this off to only check when you press the button above.</small></span></label>
+  </section>
+</div>
+</main>
+<footer>
+  <button id="openUpdates" class="quiet ver-btn" type="button" title="Updates"><i id="verDot" class="ver-dot" hidden></i><span id="verLabel"></span></button>
+  <small id="stays"></small>
+  <button id="quit" class="quiet">Quit</button>
+  <button id="tray" hidden></button>
+</footer>
 <dialog id="ask" aria-labelledby="askTitle"><div><strong class="big" id="askTitle"></strong><p id="askText"></p><div class="row" id="askButtons"></div></div></dialog>
 <dialog id="share" aria-labelledby="shareTitle"><form>
   <strong class="big" id="shareTitle">Add another person</strong>
@@ -99,12 +136,20 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
 </form></dialog>
 <script>
 const $ = id => document.getElementById(id), secret = location.hash.slice(1), mac = /Mac/.test(navigator.userAgent), place = mac ? 'menu bar' : 'tray'
-let now = null, over = false, asking = null, timer
+let now = null, over = false, asking = null, timer, pageView = 'main', lastServerView = ''
 const write = (node, text) => { if (node.textContent !== text) node.textContent = text }
 const size = n => n < 1e6 ? Math.round(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB'
 const since = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min' }
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 function fail(text, where = 'error') { $(where).hidden = !text; write($(where), text || '') }
+function setPageView(v) {
+  pageView = v === 'updates' ? 'updates' : 'main'
+  $('mainView').hidden = pageView !== 'main'
+  $('updatesView').hidden = pageView !== 'updates'
+  if (pageView === 'updates') fail('', 'updError')
+  document.querySelector('main').scrollTop = 0
+}
 async function ask(what, body, signal) {
   const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body), signal }).catch(() => { throw Error('IdleRelay does not run. Start it again.') })
   if (r.status === 403) throw Error('Open this page from the program: start IdleRelay again.')
@@ -132,6 +177,17 @@ function says(s) {
   if (good.length < all.length) return ['wait', `${good.length} of ${all.length} work`, 'You see below what is wrong with the rest.']
   return ['good', 'Connected', `${many(accounts, 'account')} ${accounts === 1 ? 'uses' : 'use'} this connection.`]
 }
+/** Update status for the dedicated Updates page: [light, title, text]. */
+function saysUpdate(s) {
+  const u = s.update, checked = u.checkedAt ? ` Last checked at ${clock(u.checkedAt)}.` : ''
+  if (u.state === 'checking') return ['wait', 'Checking for updates ...', 'Asking GitHub for the newest version.']
+  if (u.state === 'updating') return ['wait', `Updating to ${u.newer} ...`, 'Downloading and checking the new version.']
+  if (u.ready || u.state === 'ready') return ['good', `Version ${u.newer} is ready`, `A restart takes a few seconds${s.streams.length ? '. Accounts that use this connection leave the game and join again' : ''}.` + (s.autoUpdate ? ' Otherwise it happens by itself once nothing is open and this window is away, or after a day.' : '')]
+  if (u.state === 'available' || u.newer) return ['wait', `Version ${u.newer} is available`, 'Press Update to download and restart into the new version.' + checked]
+  if (u.state === 'failed') return ['bad', 'Update check failed', (u.note || 'Could not check for updates.') + checked]
+  if (u.state === 'upToDate') return ['good', 'Up to date', `Version ${s.version} is the newest version.` + checked]
+  return ['good', `Version ${s.version}`, (s.autoUpdate ? 'Automatic updates are on. ' : 'Automatic updates are off. ') + 'Press Check for updates to look now.']
+}
 /** Keeps the rows that are there, so nothing jumps. */
 function rows(parent, items, id, make, update) {
   const old = new Map([...parent.children].map(li => [li.dataset.id, li]))
@@ -148,8 +204,9 @@ const el = (tag, text) => { const n = document.createElement(tag); n.textContent
 function show(s) {
   if (now && s.change < now.change) return // an answer from before
   now = s
+  if (s.view && s.view !== lastServerView) { lastServerView = s.view; setPageView(s.view) }
   const all = s.connections, fresh = !all.length
-  if (fresh && $('pair').hidden) setTimeout(() => $('code').focus())
+  if (fresh && $('pair').hidden && pageView === 'main') setTimeout(() => $('code').focus())
   $('pair').hidden = !fresh; $('status').hidden = $('uses').hidden = $('open').hidden = fresh
   $('notice').hidden = !s.notice; write($('notice'), s.notice && s.notice + ' To use it again, get a new code.')
   write($('name'), all.length === 1 ? all[0].name : '')
@@ -165,23 +222,44 @@ function show(s) {
   write($('total'), size(s.total) + ' since IdleRelay started'); $('total').hidden = s.total < 1000
   $('none').hidden = s.streams.length > 0
   rows($('streams'), s.streams, x => x.id, (li, x) => { const a = el('span', x.label), c = all.find(c => c.key === x.who); a.append(el('small', (all.length > 1 && c ? whose(c) + ' · ' : '') + x.address)); li.append(a, el('small')) }, (li, x) => write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down)))
-  rows($('events'), [...s.events].reverse(), x => x.at + x.text, (li, x) => li.append(el('small', new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', x.text)), () => {})
+  rows($('events'), [...s.events].reverse(), x => x.at + x.text, (li, x) => li.append(el('small', clock(x.at)), el('span', x.text)), () => {})
   $('happened').hidden = !s.events.length
+  // Local Minecraft detection (opt-in, off by default)
+  const loc = s.local || { on: false, delay: 60, players: [], supported: false }
+  $('localCard').hidden = !loc.supported || fresh
+  $('detectLocal').checked = Boolean(loc.on)
+  $('localDetails').hidden = !loc.on
+  if (document.activeElement !== $('localDelay')) $('localDelay').value = String(loc.delay ?? 60)
+  const playing = loc.players || []
+  $('localLight').dataset.is = playing.length ? 'wait' : 'good'
+  write($('localNow'), playing.length ? `Playing locally: ${playing.map(p => p.name).join(', ')} — auto-reconnect on IdleClient will wait.` : 'No local Minecraft Java instance detected right now.')
+  // Startup & program info
   $('startupRow').hidden = s.startup === null || fresh; $('startup').checked = Boolean(s.startup)
   write($('startupHint'), s.tray ? `Then it opens in the ${place}.` : 'Then it runs without opening this page.')
   $('tray').hidden = !s.window; write($('tray'), mac ? 'Keep in the menu bar' : 'Minimize to tray')
   write($('stays'), s.window ? '' : `Closing this page does not stop IdleRelay.${s.tray ? ` Its icon is in the ${place}.` : ''}`)
-  write($('version'), [`Version ${s.version}`, s.site.replace(/^https?:\/\//, ''), s.update.note].filter(Boolean).join(' · '))
+  write($('version'), [`Version ${s.version}`, s.site.replace(/^https?:\/\//, '')].filter(Boolean).join(' · '))
   write($('place'), (s.installed ? 'Installed in ' : 'Not installed. It runs from ') + s.place)
   $('auto').checked = s.autoUpdate; $('uninstall').hidden = !s.installed
   $('installCard').hidden = s.installed; $('install').className = !fresh && !s.paused && $('choose').hidden ? 'main' : ''
   write($('installText'), `It gets ${s.system === 'windows' ? 'an entry in the Start menu, and one under Settings, Apps' : s.system === 'darwin' ? 'a place in Applications, so Launchpad and Spotlight find it' : 'an entry in the menu of your desktop'}. Your connections stay. You can delete the download afterwards.`)
-  const u = s.update
+  // Footer corner update button + main banner + dedicated Updates page
+  const u = s.update || {}
+  const verShort = /^\d/.test(s.version) ? 'v' + s.version : s.version
+  $('verDot').hidden = !u.newer
+  write($('verLabel'), u.newer ? `${verShort} · Update` : verShort)
   $('updateCard').hidden = !u.newer
-  write($('updateTitle'), `Version ${u.newer} is ${u.ready ? 'ready' : u.busy ? 'on its way' : 'there'}`)
-  write($('updateText'), u.ready ? `A restart takes a few seconds${s.streams.length ? '. Accounts that use this connection leave the game and join again' : ''}.` + (s.autoUpdate ? ' Otherwise it happens by itself once nothing is open and this window is away, or after a day.' : '') : u.busy ? 'Downloading.' : 'Updating by itself is off.')
-  write($('updateNow'), u.ready ? 'Restart now' : 'Update'); $('updateNow').disabled = u.busy
-  $('look').disabled = u.busy; $('look').hidden = Boolean(u.newer)
+  write($('updateTitle'), `Version ${u.newer} is ${u.ready ? 'ready' : u.busy ? 'on its way' : 'available'}`)
+  write($('updateText'), u.ready ? `A restart takes a few seconds${s.streams.length ? '. Accounts that use this connection leave the game and join again' : ''}.` + (s.autoUpdate ? ' Otherwise it happens by itself once nothing is open and this window is away, or after a day.' : '') : u.busy ? 'Downloading.' : 'Automatic updates are off.')
+  write($('updateNow'), u.ready ? 'Restart now' : 'Update'); $('updateNow').disabled = Boolean(u.busy)
+  const [uLight, uBig, uSays] = saysUpdate(s)
+  $('updLight').dataset.is = uLight; write($('updBig'), uBig); write($('updSays'), uSays)
+  write($('updVersion'), `Current version: ${s.version} · Source: github.com/Xqow/IdleRelay`)
+  write($('updPlace'), (s.installed ? 'Installed in ' : 'Not installed. Running from ') + s.place)
+  $('updCheck').disabled = Boolean(u.busy)
+  $('updGo').hidden = !u.newer && !u.ready
+  write($('updGo'), u.ready ? 'Restart now' : u.state === 'updating' ? 'Updating ...' : `Update to ${u.newer}`)
+  $('updGo').disabled = Boolean(u.busy)
   $('error').dataset.gone && (delete $('error').dataset.gone, fail(''))
 }
 const act = async (button, what, body, done, where) => {
@@ -197,7 +275,7 @@ function question(title, text, choices) {
 }
 const leaves = () => now?.streams.length ? 'Accounts that use this connection leave the game.' : 'Accounts cannot connect through this computer until you start it again.'
 const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => gone())
-function gone() { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'IdleRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } }
+function gone() { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main').replaceChildren(el('h1', 'IdleRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } }
 /** The window calls this when somebody clicks its X. */
 function askToClose() {
   window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.relay?.postMessage('asked')
@@ -217,9 +295,21 @@ function leave(key) {
 $('toSite').onclick = $('choose').onclick = e => act(e.currentTarget, 'site')
 $('pause').onclick = () => act($('pause'), 'pause', { on: !now.paused })
 $('install').onclick = () => act($('install'), 'install')
+$('openUpdates').onclick = () => setPageView(pageView === 'updates' ? 'main' : 'updates')
+$('updateDetails').onclick = () => setPageView('updates')
+$('backMain').onclick = () => setPageView('main')
 $('updateNow').onclick = () => act($('updateNow'), 'update')
-$('look').onclick = () => act($('look'), 'update')
-$('auto').onchange = () => act($('auto'), 'auto', { on: $('auto').checked })
+$('updCheck').onclick = () => act($('updCheck'), 'check', {}, null, 'updError')
+$('updGo').onclick = () => act($('updGo'), 'update', {}, null, 'updError')
+$('auto').onchange = () => act($('auto'), 'auto', { on: $('auto').checked }, null, 'updError')
+function saveLocal() {
+  const raw = parseInt($('localDelay').value, 10)
+  const delay = Number.isFinite(raw) ? Math.max(0, Math.min(1800, raw)) : 60
+  $('localDelay').value = String(delay)
+  act(null, 'local', { on: $('detectLocal').checked, delay })
+}
+$('detectLocal').onchange = saveLocal
+$('localDelay').onchange = saveLocal
 $('uninstall').onclick = () => question('Remove IdleRelay?', 'It is taken off this computer, with its connections. Accounts that use this connection leave the game.', [['Cancel', 'quiet'], ['Remove', 'main', () => act(null, 'uninstall', {}, gone)]])
 $('startup').onchange = () => act($('startup'), 'startup', { on: $('startup').checked })
 $('quit').onclick = () => question('Quit IdleRelay?', leaves(), [['Cancel', 'quiet'], ['Quit', 'main', quit]])

@@ -32,7 +32,20 @@ Shot 1-new
 Ask 'pair' '{"code":"AAAAA-AAAAA"}' | Out-Null
 Start-Sleep 3
 Check 'connected' ((Ask 'status').state -eq 'on')
+Check 'local detection is off by default' (-not (Ask 'status').local.on)
 Shot 2-connected
+Ask 'local' '{"on":true,"delay":60}' | Out-Null
+Start-Sleep 1
+Check 'local detection turns on' ((Ask 'status').local.on -and (Ask 'status').local.delay -eq 60)
+Shot 2-local
+Ask 'local' '{"on":false}' | Out-Null
+Start-Sleep 1
+Check 'local detection turns off' (-not (Ask 'status').local.on)
+Ask 'view' '{"view":"updates"}' | Out-Null
+Start-Sleep 2
+Shot 2-updates
+Ask 'view' '{"view":"main"}' | Out-Null
+Start-Sleep 1
 Ask 'pair' '{"code":"BBBBB-BBBBB"}' | Out-Null
 Start-Sleep 3
 Check 'a second person' (((Ask 'status').connections | Where-Object state -eq 'on').Count -eq 2)

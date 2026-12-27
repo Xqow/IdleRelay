@@ -1,7 +1,4 @@
-IdleRelay now installs like any other program and keeps itself up to date.
+IdleRelay can now pause IdleClient auto-reconnect while you play Minecraft on your PC, and has a dedicated Updates page.
 
-- "Install on this computer" puts it in the Start menu (Windows), Applications (Mac) or the menu of your desktop (Linux), with a way to remove it.
-- New versions come by themselves and start when nothing is open. You can turn that off.
-- The window says which version runs and where it is.
-
-**From 2.2.0 or older:** download this once, open it and press "Install on this computer". Your connections stay.
+- **Local Minecraft detection (opt-in, off by default):** Turn it on in the window under "Local Minecraft". While off, none of the detection code runs. When on, IdleRelay uses native OS APIs to detect running Minecraft Java Edition instances on your PC and sends only the active player name to IdleClient (never access tokens, passwords, or other programs). Auto-reconnect waits while you play, and waits a configurable delay (default 60 seconds) after you close Minecraft.
+- **Dedicated Updates page:** Click the version in the bottom-left corner to check for updates, install available updates manually, and toggle automatic updates (rare checks, and zero automatic checks when turned off).

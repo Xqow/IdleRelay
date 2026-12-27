@@ -28,9 +28,11 @@ type Config struct {
 	Site        string        `json:"site"`
 	Connections []*Connection `json:"connections"`
 	Paused      bool          `json:"paused"`
-	NoUpdates   bool          `json:"noUpdates,omitempty"` // off when the user turned updating off
-	Page        string        `json:"page"`                // the secret in the address of the page on this computer
-	Token       string        `json:"token,omitempty"`     // Token and Name: the only connection, from versions before 2.1
+	NoUpdates   bool          `json:"noUpdates,omitempty"`   // off when the user turned updating off
+	DetectLocal bool          `json:"detectLocal,omitempty"` // opt-in local Minecraft Java detection, off by default
+	LocalDelay  *int          `json:"localDelay,omitempty"`  // seconds to wait after closing Minecraft (nil = 60)
+	Page        string        `json:"page"`                  // the secret in the address of the page on this computer
+	Token       string        `json:"token,omitempty"`       // Token and Name: the only connection, from versions before 2.1
 	Name        string        `json:"name,omitempty"`
 	file        string
 }
