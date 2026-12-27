@@ -2,7 +2,7 @@
 # Tries the real app on a real Mac and takes pictures: tryout/mac.sh <IdleRelay.app> <older app>
 # The website of tryout/site.go runs with a folder that holds version 9.9.9.
 folder=$(mktemp -d) failed=0; mkdir -p shots
-start() { "$1/Contents/MacOS/IdleRelay" -config "$folder" -site http://127.0.0.1:18811 "${@:2}" 2>> "$folder/log" & pid=$!; }
+start() { "$1/Contents/MacOS/IdleRelay" -portable -config "$folder" -site http://127.0.0.1:18811 "${@:2}" 2>> "$folder/log" & pid=$!; }
 ask() { curl -s -m 20 -H "X-Secret: $secret" ${2:+-d "$2"} "http://127.0.0.1:47826/api/$1"; }
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; failed=1; fi; }
 start "$1"; sleep 6; secret=$(python3 -c "import json;print(json.load(open('$folder/config.json'))['page'])")
@@ -22,10 +22,9 @@ start "$1" -background; sleep 4; check 'started in the menu bar' 'kill -0 $pid';
 # Install, update and remove, with a build that has a version of its own.
 until_() { for _ in $(seq ${2:-40}); do eval "$1" && return; sleep 1; done; return 1; }
 rm -rf "$folder"/*; installed=/Applications/IdleRelay.app
-start "$2" -updates http://127.0.0.1:18811/releases; sleep 5; secret=$(python3 -c "import json;print(json.load(open('$folder/config.json'))['page'])")
-ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; screencapture -x shots/6-not-installed.png
-ask install '{}' > /dev/null
-check 'installed, and the installed one runs' 'until_ "[[ \$(ask status) == *\\\"installed\\\":true* ]]"'
+"$2/Contents/MacOS/IdleRelay" -config "$folder" -site http://127.0.0.1:18811 -updates http://127.0.0.1:18811/releases 2>> "$folder/log" & sleep 10; secret=$(python3 -c "import json;print(json.load(open('$folder/config.json'))['page'])")
+ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3
+check 'installs itself, and the installed one runs' 'until_ "[[ \$(ask status) == *\\\"installed\\\":true* ]]"'
 check 'in Applications' '[ -x $installed/Contents/MacOS/IdleRelay ]'; sleep 3; screencapture -x shots/7-installed.png
 ask quit '{}' > /dev/null; sleep 3; /usr/bin/open -n $installed --args -config "$folder" -site http://127.0.0.1:18811 -updates http://127.0.0.1:18811/releases -background
 check 'it updates by itself' 'until_ "[[ \$(ask status) == *\\\"version\\\":\\\"9.9.9\\\"* ]]" 180'

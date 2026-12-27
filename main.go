@@ -102,6 +102,7 @@ func main() {
 	setUp := flag.Bool("install", false, "install it for your user, so it is found like any other program")
 	remove := flag.Bool("uninstall", false, "remove it from this computer again")
 	updated := flag.Bool("updated", false, "this start follows an update or an installation")
+	portable := flag.Bool("portable", false, "run from where it is, without installing")
 	flag.StringVar(&releases, "updates", releases, "where new versions come from")
 	flag.Parse()
 	if *show {
@@ -111,6 +112,10 @@ func main() {
 	log.SetFlags(log.Ldate | log.Ltime)
 	plain := !*setUp && !*remove && !*headless && *code == "" && !*updated
 	if plain && forwardToInstalled(os.Args[1:]) {
+		return
+	}
+	// Also right after an update, so that copies from before this get installed too.
+	if !*portable && !*setUp && !*remove && !*headless && *code == "" && installItself(os.Args[1:]) {
 		return
 	}
 	hasTray = hasTray && !*headless
@@ -151,7 +156,7 @@ func main() {
 	again := []string{}
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "config", "site", "updates", "headless":
+		case "config", "site", "updates", "headless", "portable":
 			again = append(again, "-"+f.Name+"="+f.Value.String())
 		}
 	})

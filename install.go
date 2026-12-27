@@ -1,11 +1,12 @@
 package main
 
 // Installing: the program copies itself to where programs of one user belong and tells the system about it, so it is found and removed
-// like any other. Only when the user asks for it, without administrator rights, and nothing for other users of the computer.
+// like any other. On its first start, without administrator rights, and nothing for other users of the computer.
 
 import (
 	"context"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -60,6 +61,24 @@ func forwardToInstalled(args []string) bool {
 	}
 	installed := versionOf(program)
 	if !released(installed) || newer(version, installed) {
+		return false
+	}
+	letOthersComeForward()
+	return launch(program, args) == nil
+}
+
+// installItself: a download that is opened installs itself and hands over to the installed program, without asking.
+// When that does not work it runs from where it is, and the page offers the button.
+func installItself(args []string) bool {
+	if !released(version) || isInstalled() {
+		return false
+	}
+	if other := installedProgram(); other != "" && newer(versionOf(other), version) {
+		return false
+	}
+	program, err := install()
+	if err != nil {
+		log.Print(err)
 		return false
 	}
 	letOthersComeForward()

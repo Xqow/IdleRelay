@@ -20,7 +20,7 @@ function Memory($id) {
   [pscustomobject]@{ MB = [math]::Round($sum / 1MB, 1); Processes = $ids.Count }
 }
 function Cpu($id) { $all = Get-CimInstance Win32_Process; $ids = @($id) + ($all | Where-Object { $_.ParentProcessId -eq $id -or $_.Name -eq 'msedgewebview2.exe' }).ProcessId; (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum }
-$arguments = @('-config', $folder, '-site', 'http://127.0.0.1:18811')
+$arguments = @('-config', $folder, '-site', 'http://127.0.0.1:18811', '-portable')
 $p = Start-Process $Program $arguments -PassThru
 Check 'the window comes up at once' (Until { Seen })
 $secret = (Get-Content "$folder\config.json" | ConvertFrom-Json).page
@@ -106,13 +106,11 @@ $installed = "$env:LOCALAPPDATA\Programs\IdleRelay\IdleRelay.exe"
 $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\IdleRelay.lnk"
 $apps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\IdleRelay'
 $p = Start-Process $Old $arguments -PassThru
-Check 'the older one starts' (Until { Seen })
+Check 'the older one starts' (Until { (Seen) -and (Test-Path "$folder\config.json") })
 $secret = (Get-Content "$folder\config.json" | ConvertFrom-Json).page
 Ask 'pair' '{"code":"AAAAA-AAAAA"}' | Out-Null
 Start-Sleep 3
-Shot 8-not-installed
-Ask 'install' '{}' | Out-Null
-Check 'installed, and the installed one runs' (Until { (Ask 'status').installed })
+Check 'installs itself, and the installed one runs' (Until { (Ask 'status').installed })
 Check 'its window is open' (Until { Seen })
 Check 'an entry in the Start menu' ((Test-Path $link) -and (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -eq $installed)
 Check 'an entry under Apps' ((Get-ItemProperty $apps).DisplayVersion -eq '1.0.0')

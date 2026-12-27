@@ -1,4 +1,3 @@
-IdleRelay can now pause IdleClient auto-reconnect while you play Minecraft on your PC, and has a dedicated Updates page.
+IdleRelay now installs itself.
 
-- **Local Minecraft detection (opt-in, off by default):** Turn it on in the window under "Local Minecraft". While off, none of the detection code runs. When on, IdleRelay uses native OS APIs to detect running Minecraft Java Edition instances on your PC and sends only the active player name to IdleClient (never access tokens, passwords, or other programs). Auto-reconnect waits while you play, and waits a configurable delay (default 60 seconds) after you close Minecraft.
-- **Dedicated Updates page:** Click the version in the bottom-left corner to check for updates, install available updates manually, and toggle automatic updates (rare checks, and zero automatic checks when turned off).
+- **No install button to press:** open the download and it installs for your user and opens from there. Copies that were never installed install themselves after this update.

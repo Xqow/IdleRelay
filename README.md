@@ -6,7 +6,7 @@ It does nothing else, and you can read here how.
 
 ## Start it
 
-On IdleClient, press "Add connection", then "My own internet". You get a download and a code. Open the download and press "Install on this computer".
+On IdleClient, press "Add connection", then "My own internet". You get a download and a code. Open the download; it installs itself.
 
 | Computer | File | Start |
 |---|---|---|
@@ -19,7 +19,7 @@ The warnings come because the files are not signed; a certificate costs money ev
 
 ## Install, update, remove
 
-**Install** copies the program to where your programs are, without administrator rights. You can delete the download afterwards. It also runs without being installed.
+**Install** happens by itself when you open the download: the program copies itself to where your programs are, without administrator rights, and opens from there. You can delete the download afterwards. `-portable` runs it without installing.
 
 | Computer | Where it goes | You find it | Remove it |
 |---|---|---|---|
