@@ -38,6 +38,7 @@ jobs:
         run: |
           go build -o site.exe tryout/site.go
           Start-Process .\site.exe -WindowStyle Hidden
+          $env:COMPARE = '1'
           ./tryout/windows.ps1 (Resolve-Path dist\afk-relay-windows.exe)
       - if: always()
         uses: actions/upload-artifact@v4

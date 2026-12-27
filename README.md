@@ -17,6 +17,12 @@ On IdleClient, press "Add connection", then "My own internet". You get a downloa
 
 The warnings come because the files are not signed; a certificate costs money every year. `SHA256SUMS` in each release has the checksums, and you can build it yourself.
 
+## Share it
+
+Several people can use one computer. Each opens their own IdleClient, makes a code there with "Add connection", "My own internet", and sends it to you. In AfkRelay, press "Add another person" and put it in; without a window, start it once with `-headless -code`. All their accounts then join from your IP address. You see who has what open and can disconnect each of them.
+
+A server that bans your IP address bans everybody who uses it, so only add people you trust.
+
 ## You decide when it runs
 
 - **The window** shows whether you are connected, how many accounts use it, everything that is open right now, and what happened before.
@@ -35,10 +41,14 @@ The website asks for connections, and these rules in [rules.go](rules.go) decide
 
 - **Only Minecraft.** The first bytes of a connection must be those of the Minecraft protocol, Java or Bedrock. The one exception is `sessionserver.mojang.com`, which Java accounts ask whether they may join.
 - **Only the internet.** Private and local addresses, this computer and your own public address are refused. It cannot reach your router, printer or other computers.
-- **Only your accounts.** The website only asks for connections of the user who made the code. It connects to one website and shows a token that can do nothing else.
+- **Only the people you connected.** The website only asks for connections of the users whose codes you put in. It connects to one website and shows one token for each of them, which can do nothing else.
 - **Only outwards.** It opens no port. Nothing on the internet can connect to your computer through it.
 
-It writes one file, `config.json` in the settings folder of your user, readable only by you: the token, the name and whether it is paused. On Windows, WebView2, which draws the window, keeps its own files in `%LocalAppData%\afk-relay`. "Disconnect for good" removes the token here and on the website.
+It writes one file, `config.json` in the settings folder of your user, readable only by you: for each connection its token, its name and whose it is, and whether AfkRelay is paused. On Windows, WebView2, which draws the window, keeps its own files in `%LocalAppData%\afk-relay`. "Disconnect" removes the token here and on the website.
+
+## What it needs
+
+In the tray, or minimized, it is one small process. The window itself is drawn by the browser engine that comes with the system (WebView2, WebKit), which takes far more memory than the program. So that part ends 15 seconds after you put the window away, and comes back when you open it. Nothing is asked over and over: the window and the icon hear of changes when there are some.
 
 ## Build it
 

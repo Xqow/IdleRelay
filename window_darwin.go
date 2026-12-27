@@ -16,7 +16,6 @@ import "C"
 
 import (
 	"context"
-	"fmt"
 	"time"
 	"unsafe"
 )
@@ -31,9 +30,9 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	inWindow.Store(true)
 	context.AfterFunc(ctx, func() { C.stopApp() })
 	go func() {
-		for ctx.Err() == nil {
+		for seen := int64(-1); ctx.Err() == nil; {
+			seen = relay.wait(ctx, seen, time.Hour)
 			updateMenu()
-			time.Sleep(time.Second)
 		}
 	}()
 	text := C.CString(link)
@@ -46,25 +45,21 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 }
 
 func updateMenu() {
-	s := theRelay.status()
-	kind, text, paused, ready := 0, "", C.int(0), C.int(1)
-	switch {
-	case s.State == "new" || s.State == "refused":
-		kind, text, ready = 1, "Not connected yet", 0
-	case s.Paused:
-		kind, text, paused = 2, "Paused", 1
-	case s.State != "on":
-		kind, text = 1, "Connecting ..."
-	default:
-		text = fmt.Sprintf("Connected, %d open right now", len(s.Streams))
+	icon, text, paused, ready := theRelay.glance()
+	kind := map[string]C.int{"wait": 1, "paused": 2}[icon]
+	flag := func(b bool) C.int {
+		if b {
+			return 1
+		}
+		return 0
 	}
 	c := C.CString(text)
 	defer C.free(unsafe.Pointer(c))
-	C.setMenu(c, C.int(kind), paused, ready)
+	C.setMenu(c, kind, flag(paused), flag(ready))
 }
 
 //export menuPaused
-func menuPaused() { go func() { theRelay.pause(!theRelay.status().Paused); updateMenu() }() }
+func menuPaused() { go theRelay.toggle() }
 
 //export menuQuits
 func menuQuits() { theQuit() }

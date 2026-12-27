@@ -8,11 +8,12 @@ static void onMain(dispatch_block_t work) { dispatch_async(dispatch_get_main_que
 
 @interface Relay : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property(strong) NSWindow *window;
-@property(strong) WKWebView *web;
+@property(strong) WKWebView *web; // only while somebody can see it: it takes far more memory than all the rest
 @property(strong) NSStatusItem *item;
 @property(strong) NSMenuItem *says, *pause;
 @property(strong) NSURL *link;
 @property BOOL background, asked;
+@property NSInteger away;
 @end
 
 static Relay *relay;
@@ -46,6 +47,7 @@ static Relay *relay;
   else [self open:nil];
 }
 - (void)open:(id)sender {
+  self.away++;
   if (!self.window) {
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 480, 740)
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
@@ -54,6 +56,9 @@ static Relay *relay;
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
     self.window.contentMinSize = NSMakeSize(380, 460);
+    [self.window center];
+  }
+  if (!self.web) {
     WKWebViewConfiguration *how = [WKWebViewConfiguration new];
     how.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     [how.userContentController addScriptMessageHandler:self name:@"afk"];
@@ -61,7 +66,6 @@ static Relay *relay;
     self.web.navigationDelegate = self;
     self.window.contentView = self.web;
     [self.web loadRequest:[NSURLRequest requestWithURL:self.link]];
-    [self.window center];
   }
   [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
   [self.window makeKeyAndOrderFront:nil];
@@ -69,7 +73,21 @@ static Relay *relay;
 }
 - (void)hide {
   [self.window orderOut:nil];
+  [self freeLater];
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; // only the icon in the menu bar is left
+}
+- (void)windowDidMiniaturize:(NSNotification *)n { [self freeLater]; }
+- (void)windowDidDeminiaturize:(NSNotification *)n { [self open:nil]; }
+// A quick look away should not cost anything, so it stays for a moment.
+- (void)freeLater {
+  NSInteger turn = ++self.away;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (turn != self.away || !self.web) return;
+    [self.web.configuration.userContentController removeAllScriptMessageHandlers];
+    self.web.navigationDelegate = nil;
+    self.window.contentView = [NSView new];
+    self.web = nil;
+  });
 }
 // The red button. The page asks what the user wants, and when it does not answer, macOS asks.
 - (BOOL)windowShouldClose:(NSWindow *)w {

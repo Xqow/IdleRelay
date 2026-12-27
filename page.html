@@ -26,14 +26,15 @@ button.main { background: #ffb52e; box-shadow: 0 3px 0 #cf7f00; color: #3a2400 }
 button.quiet { background: none; box-shadow: none; color: var(--soft); padding: 0 10px } button.quiet:hover { background: var(--button) }
 button:active { translate: 0 3px; box-shadow: none } button:disabled { opacity: .55; cursor: default }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
-input[type=text] { font: 700 24px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 2px; text-align: center; width: 100%; min-height: 54px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); user-select: text }
+.code { font: 700 24px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 2px; text-align: center; width: 100%; min-height: 54px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); user-select: text }
 ol { padding-left: 20px; display: grid; gap: 6px } label.check { display: flex; gap: 10px; align-items: center; cursor: pointer } label.check input { width: 20px; height: 20px; accent-color: #ffb52e }
 .error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 10px 14px; font-weight: 700 }
 ul { list-style: none; padding: 0; display: grid } ul:empty { display: none } ul li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between } ul li:first-child { border: 0 } li span { min-width: 0; overflow-wrap: anywhere } li small, .check small { display: block } li > small { flex: none; text-align: right }
+#people li { align-items: center } #people span { flex: 1 } #people .light { flex: none; width: 14px; height: 14px } #people button { min-height: 34px; padding: 0 12px 1px; font-size: 14px }
 #events li { justify-content: start } #events li > small { text-align: left; min-width: 60px; white-space: nowrap } #events { user-select: text }
 summary { cursor: pointer; font: 600 17px/1.2 Fredoka, 'Trebuchet MS', sans-serif } details.card { display: block } details[open] summary { margin-bottom: 8px }
 footer { background: var(--card); border-top: 1px solid var(--line); padding: 12px 18px 9px; display: flex; gap: 10px; align-items: center; justify-content: space-between } footer small { flex: 1 }
-dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 4px 0 var(--edge), 0 14px 44px #0007; padding: 20px; width: min(420px, calc(100vw - 32px)) } dialog::backdrop { background: #0007 } dialog > div { display: grid; gap: 12px } dialog .row { justify-content: end }
+dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 4px 0 var(--edge), 0 14px 44px #0007; padding: 20px; width: min(420px, calc(100vw - 32px)) } dialog::backdrop { background: #0007 } dialog > div, dialog > form { display: grid; gap: 12px } dialog .row { justify-content: end }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 </style>
 <main><div>
@@ -41,13 +42,19 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
   <p id="error" class="error" role="alert" hidden></p>
   <form id="pair" class="card" hidden>
     <h2>Connect this computer</h2>
+    <p id="notice" class="hint" hidden></p>
     <ol><li>On IdleClient, press "Add connection" and choose "My own internet".</li><li>Copy the code it shows and put it in here.</li></ol>
-    <input id="code" type="text" aria-label="Code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" maxlength="24" required>
+    <input id="code" class="code" type="text" aria-label="Code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" maxlength="24" required>
     <div class="row"><button class="main">Connect</button><button type="button" id="toSite">Open IdleClient</button></div>
   </form>
   <section id="status" class="card" hidden>
     <div class="now" role="status"><i id="light" class="light"></i><strong id="big" class="big"></strong><p id="says"></p></div>
     <div class="row"><button id="choose" class="main">Choose accounts</button><button id="pause"></button></div>
+  </section>
+  <section id="uses" class="card" hidden>
+    <h2>Who uses it</h2>
+    <ul id="people"></ul>
+    <div class="row"><button id="more">Add another person</button></div>
   </section>
   <section id="open" class="card" hidden>
     <h2>Open right now</h2>
@@ -58,38 +65,55 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
   <details class="card" id="happened"><summary>What happened</summary><ul id="events"></ul></details>
   <section class="card">
     <h2>What gets through</h2>
-    <p class="hint">Only Minecraft, only for your own IdleClient accounts, and only to servers on the internet. This program blocks everything else, whatever the website asks for: your home network, this computer, all other sites.</p>
+    <p class="hint">Only Minecraft, only for the IdleClient users you connected, and only to servers on the internet. This program blocks everything else, whatever the website asks for: your home network, this computer, all other sites.</p>
     <label class="check" id="startupRow" hidden><input type="checkbox" id="startup"><span>Start with this computer<small id="startupHint"></small></span></label>
-    <div class="row"><button id="forget" hidden>Disconnect this computer</button></div>
     <small id="version"></small>
   </section>
 </div></main>
 <footer><small id="stays"></small><button id="quit" class="quiet">Quit</button><button id="tray" hidden></button></footer>
 <dialog id="ask" aria-labelledby="askTitle"><div><strong class="big" id="askTitle"></strong><p id="askText"></p><div class="row" id="askButtons"></div></div></dialog>
+<dialog id="share" aria-labelledby="shareTitle"><form>
+  <strong class="big" id="shareTitle">Add another person</strong>
+  <ol><li>They open their own IdleClient, press "Add connection" and choose "My own internet".</li><li>They send you the code. Put it in here.</li></ol>
+  <input id="theirs" class="code" type="text" aria-label="Their code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" maxlength="24" required>
+  <p id="shareError" class="error" role="alert" hidden></p>
+  <p class="hint">Their accounts then join from your IP address, like yours. A server that bans the IP address bans all of you, so only add people you trust. You see what they have open and can disconnect them at any time.</p>
+  <div class="row"><button type="button" id="shareNo" class="quiet">Cancel</button><button class="main">Connect</button></div>
+</form></dialog>
 <script>
 const $ = id => document.getElementById(id), secret = location.hash.slice(1), mac = /Mac/.test(navigator.userAgent), place = mac ? 'menu bar' : 'tray'
-let now = null, over = false, timer
+let now = null, over = false, asking = null, timer
 const write = (node, text) => { if (node.textContent !== text) node.textContent = text }
 const size = n => n < 1e6 ? Math.round(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB'
 const since = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + m % 60 + ' min' }
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
-function fail(text) { $('error').hidden = !text; write($('error'), text || '') }
-async function ask(what, body) {
-  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body) }).catch(() => { throw Error('AfkRelay does not run. Start it again.') })
+function fail(text, where = 'error') { $(where).hidden = !text; write($(where), text || '') }
+async function ask(what, body, signal) {
+  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body), signal }).catch(() => { throw Error('AfkRelay does not run. Start it again.') })
   if (r.status === 403) throw Error('Open this page from the program: start AfkRelay again.')
   const answer = await r.json()
   if (!r.ok) throw Error(answer.error)
   return answer
 }
-/** What is going on, in one line and one sentence: [light, title, text]. */
-function says(s) {
-  const a = s.about, works = a.java && a.bedrock ? 'Java and Bedrock' : a.java ? 'Java' : 'Bedrock'
-  if (s.paused) return ['paused', 'Paused', 'Nothing gets through. Your accounts wait until you resume, or use the backup you chose.']
-  if (s.state !== 'on') return ['wait', 'Connecting ...', s.problem || 'One moment.']
+const editions = a => a.java && a.bedrock ? 'Java and Bedrock' : a.java ? 'Java' : 'Bedrock', whose = c => c.user || c.name
+/** One connection: [light, title, text]. */
+function saysOne(c) {
+  const a = c.about
+  if (c.state === 'refused') return ['bad', 'Not connected', c.problem]
+  if (c.state !== 'on') return ['wait', 'Connecting ...', c.problem || 'One moment.']
   if (a.state === 'checking') return ['wait', 'Checking ...', 'Connected. IdleClient tries out what works from here.']
   if (a.state === 'failing') return ['bad', 'It does not work yet', (a.why || 'The check failed.') + ' It is checked again by itself.']
-  if (a.state !== 'ready') return ['good', 'Connected', 'Your accounts can join from this internet connection.']
-  return ['good', a.accounts ? 'Connected' : 'Almost done', a.accounts ? `${many(a.accounts, 'account')} ${a.accounts === 1 ? 'uses' : 'use'} this connection. It works for ${works}.` : `It works for ${works}. Now choose which accounts connect through this computer.`]
+  if (a.state !== 'ready') return ['good', 'Connected', 'Accounts can join from this internet connection.']
+  return ['good', a.accounts ? 'Connected' : 'Almost done', a.accounts ? `${many(a.accounts, 'account')} ${a.accounts === 1 ? 'uses' : 'use'} this connection. It works for ${editions(a)}.` : `It works for ${editions(a)}. Now choose which accounts connect through this computer.`]
+}
+/** All of them, in one line and one sentence. */
+function says(s) {
+  const all = s.connections, good = all.filter(c => saysOne(c)[0] === 'good'), accounts = all.reduce((n, c) => n + c.about.accounts, 0)
+  if (s.paused) return ['paused', 'Paused', 'Nothing gets through. The accounts wait until you resume, or use the backup that was chosen.']
+  if (!all.length) return ['wait', '', '']
+  if (all.length === 1 || !good.length) return saysOne(all[0])
+  if (good.length < all.length) return ['wait', `${good.length} of ${all.length} work`, 'You see below what is wrong with the rest.']
+  return ['good', 'Connected', `${many(accounts, 'account')} ${accounts === 1 ? 'uses' : 'use'} this connection.`]
 }
 /** Keeps the rows that are there, so nothing jumps. */
 function rows(parent, items, id, make, update) {
@@ -105,19 +129,25 @@ function rows(parent, items, id, make, update) {
 }
 const el = (tag, text) => { const n = document.createElement(tag); n.textContent = text ?? ''; return n }
 function show(s) {
-  const first = !now
+  if (now && s.change < now.change) return // an answer from before
   now = s
-  const fresh = s.state === 'new' || s.state === 'refused'
+  const all = s.connections, fresh = !all.length
   if (fresh && $('pair').hidden) setTimeout(() => $('code').focus())
-  $('pair').hidden = !fresh; $('status').hidden = $('open').hidden = $('forget').hidden = fresh
-  write($('name'), fresh ? '' : s.name)
+  $('pair').hidden = !fresh; $('status').hidden = $('uses').hidden = $('open').hidden = fresh
+  $('notice').hidden = !s.notice; write($('notice'), s.notice && s.notice + ' To use it again, get a new code.')
+  write($('name'), all.length === 1 ? all[0].name : '')
   const [light, big, text] = says(s)
   $('light').dataset.is = light; write($('big'), big); write($('says'), text)
-  $('choose').hidden = s.paused || s.state !== 'on' || s.about.state !== 'ready' || s.about.accounts > 0
+  $('choose').hidden = s.paused || all.length !== 1 || all[0].state !== 'on' || all[0].about.state !== 'ready' || all[0].about.accounts > 0
   write($('pause'), s.paused ? 'Resume' : 'Pause'); $('pause').className = s.paused ? 'main' : ''
+  rows($('people'), all, c => c.key, (li, c) => { const light = el('i'), b = el('button', 'Disconnect'), text = el('span'); light.className = 'light'; text.append(el('strong'), el('small')); b.onclick = () => leave(c.key); li.append(light, text, b) }, (li, c) => {
+    const [light, title] = saysOne(c), n = c.about.accounts, state = c.state === 'refused' ? c.problem : light !== 'good' ? title : n ? many(n, 'account') : 'No accounts chosen yet'
+    li.children[0].dataset.is = s.paused ? 'paused' : light; write(li.children[1].firstChild, whose(c)); write(li.children[1].lastChild, (c.user ? c.name + ' · ' : '') + state)
+    li.children[2].ariaLabel = `Disconnect ${whose(c)}, ${c.name}`
+  })
   write($('total'), size(s.total) + ' since AfkRelay started'); $('total').hidden = s.total < 1000
   $('none').hidden = s.streams.length > 0
-  rows($('streams'), s.streams, x => x.id, (li, x) => { const a = el('span', x.label); a.append(el('small', x.address)); li.append(a, el('small')) }, (li, x) => write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down)))
+  rows($('streams'), s.streams, x => x.id, (li, x) => { const a = el('span', x.label), c = all.find(c => c.key === x.who); a.append(el('small', (all.length > 1 && c ? whose(c) + ' · ' : '') + x.address)); li.append(a, el('small')) }, (li, x) => write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down)))
   rows($('events'), [...s.events].reverse(), x => x.at + x.text, (li, x) => li.append(el('small', new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', x.text)), () => {})
   $('happened').hidden = !s.events.length
   $('startupRow').hidden = s.startup === null || fresh; $('startup').checked = Boolean(s.startup)
@@ -125,13 +155,12 @@ function show(s) {
   $('tray').hidden = !s.window; write($('tray'), mac ? 'Keep in the menu bar' : 'Minimize to tray')
   write($('stays'), s.window ? '' : `Closing this page does not stop AfkRelay.${s.tray ? ` Its icon is in the ${place}.` : ''}`)
   write($('version'), `Version ${s.version} · ${s.site.replace(/^https?:\/\//, '')}`)
-  if (s.state === 'refused' && $('error').hidden) fail(s.problem)
-  if (first) document.body.classList.add('ready')
+  $('error').dataset.gone && (delete $('error').dataset.gone, fail(''))
 }
-const act = async (button, what, body, done) => {
+const act = async (button, what, body, done, where) => {
   if (button) button.disabled = true
-  fail('')
-  try { const s = await ask(what, body || {}); show(s); done?.() } catch (error) { fail(error.message) } finally { if (button) button.disabled = false }
+  fail('', where)
+  try { const s = await ask(what, body || {}); show(s); done?.() } catch (error) { fail(error.message, where) } finally { if (button) button.disabled = false }
 }
 /** choices: [label, class, run]. Escape and the last one change nothing. */
 function question(title, text, choices) {
@@ -139,27 +168,45 @@ function question(title, text, choices) {
   $('askButtons').replaceChildren(...choices.map(([label, kind, run]) => { const b = el('button', label); b.className = kind; b.onclick = () => { $('ask').close(); run?.() }; return b }))
   if (!$('ask').open) $('ask').showModal()
 }
-const leaves = () => now?.streams.length ? 'Accounts that use this connection leave the game.' : 'Your accounts cannot connect through this computer until you start it again.'
-const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => { over = true; clearTimeout(timer); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'AfkRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } })
+const leaves = () => now?.streams.length ? 'Accounts that use this connection leave the game.' : 'Accounts cannot connect through this computer until you start it again.'
+const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'AfkRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } })
 /** The window calls this when somebody clicks its X. */
 function askToClose() {
   window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.afk?.postMessage('asked')
   question('Keep AfkRelay running?', `In the ${place} it goes on working. ${mac ? 'Its icon is at the top of the screen.' : 'Its icon is next to the clock, maybe behind the small arrow.'} When you quit: ${leaves()[0].toLowerCase()}${leaves().slice(1)}`, [['Cancel', 'quiet'], ['Quit', '', quit], [mac ? 'Keep in the menu bar' : 'Minimize to tray', 'main', toTray]])
 }
-$('code').oninput = () => { const n = $('code'), at = n.selectionStart === n.value.length, clean = n.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); n.value = clean.length > 5 ? clean.slice(0, 5) + '-' + clean.slice(5) : clean; if (at) n.setSelectionRange(99, 99); fail('') }
-$('pair').onsubmit = e => { e.preventDefault(); if ($('code').value.length < 11) return fail('The code has 10 letters and digits.'); act(e.submitter, 'pair', { code: $('code').value }, () => { $('code').value = '' }) }
+function codeInput(id, where) { const n = $(id); n.oninput = () => { const at = n.selectionStart === n.value.length, clean = n.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); n.value = clean.length > 5 ? clean.slice(0, 5) + '-' + clean.slice(5) : clean; if (at) n.setSelectionRange(99, 99); fail('', where) } }
+const connect = (id, where, done) => e => { e.preventDefault(); if ($(id).value.length < 11) return fail('The code has 10 letters and digits.', where); act(e.submitter, 'pair', { code: $(id).value }, () => { $(id).value = ''; done?.() }, where) }
+codeInput('code'); codeInput('theirs', 'shareError')
+$('pair').onsubmit = connect('code')
+$('share').firstElementChild.onsubmit = connect('theirs', 'shareError', () => $('share').close())
+$('more').onclick = () => { $('theirs').value = ''; fail('', 'shareError'); $('share').showModal(); $('theirs').focus() }
+$('shareNo').onclick = () => $('share').close()
+function leave(key) {
+  const c = now.connections.find(c => c.key === key)
+  if (c) question(`Disconnect ${whose(c)}?`, 'The accounts on this connection wait, or use the backup that was chosen. To connect it again you need a new code.', [['Cancel', 'quiet'], ['Disconnect', 'main', () => act(null, 'forget', { key })]])
+}
 $('toSite').onclick = $('choose').onclick = e => act(e.currentTarget, 'site')
 $('pause').onclick = () => act($('pause'), 'pause', { on: !now.paused })
 $('startup').onchange = () => act($('startup'), 'startup', { on: $('startup').checked })
-$('forget').onclick = () => question('Disconnect this computer?', 'Its accounts wait, or use the backup you chose. To connect it again you need a new code.', [['Cancel', 'quiet'], ['Disconnect', 'main', () => act($('forget'), 'forget')]])
 $('quit').onclick = () => question('Quit AfkRelay?', leaves(), [['Cancel', 'quiet'], ['Quit', 'main', quit]])
 $('tray').onclick = toTray
-async function refresh() {
-  clearTimeout(timer)
-  if (over) return
-  try { show(await ask('status')); if ($('error').dataset.gone) { delete $('error').dataset.gone; fail('') } } catch (error) { if (over) return; $('error').dataset.gone = 1; fail(error.message) }
-  if (!document.hidden) timer = setTimeout(refresh, 700)
+/** Asks what is new. The answer comes as soon as something is, so nothing has to be asked over and over. */
+async function follow() {
+  if (asking || over || document.hidden) return
+  const mine = asking = new AbortController()
+  for (let failed = 0; !over && !document.hidden;) {
+    try { show(await ask('status' + (now && !failed ? '?after=' + now.change : ''), null, mine.signal)); failed = 0 } catch (error) {
+      if (over || mine.signal.aborted) break
+      now &&= { ...now, change: 0 }
+      if (++failed > 1) { $('error').dataset.gone = 1; fail(error.message) } // once is nothing
+      await new Promise(r => setTimeout(r, 1000))
+    }
+  }
+  if (asking === mine) asking = null
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
-refresh()
+// Only the amounts change without news.
+timer = setInterval(() => { if (!document.hidden && now?.streams.length) ask('status').then(show, () => {}) }, 3000)
+document.addEventListener('visibilitychange', () => { if (document.hidden) { asking?.abort(); asking = null } else follow() })
+follow()
 </script>

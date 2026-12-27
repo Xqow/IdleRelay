@@ -1,9 +1,9 @@
-A new AfkRelay, with a window of its own.
+Share one computer, and far less memory.
 
-- **A real window** on Windows and Mac instead of a page in the browser.
-- **An icon in the tray** that shows whether it is connected. "Minimize to tray" is a button you press yourself, and the X asks what you want.
-- **It says what is going on:** the check, how many accounts use it, what is open, and what happened before.
-- Connecting: paste the code, the rest goes by itself.
+- **Several people on one connection:** "Add another person" takes the code of somebody else, so their accounts join from your IP address too. You see who has what open, and can disconnect each of them.
+- **Far less memory in the tray:** the part that draws the window ends when you put the window away. It comes back when you open it.
+- **No more red message at the start** when an old connection was removed on IdleClient, and nothing flickers while you type a code.
+- The window hears of changes at once instead of asking again and again.
 
 To update, just start the new version. It closes the old one and stays connected, no new code needed.
 

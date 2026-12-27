@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +27,7 @@ const pageAddress = "127.0.0.1:47826"
 // order is what a button on the page sends.
 type order struct {
 	Code string
+	Key  int64
 	On   bool
 }
 
@@ -99,8 +101,8 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 		"pause": func(b order) error {
 			return r.pause(b.On)
 		},
-		"forget": func(order) error {
-			return r.forget()
+		"forget": func(b order) error {
+			return r.forget(b.Key)
 		},
 		"startup": func(b order) error {
 			return startWithComputer(b.On)
@@ -114,7 +116,7 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 			return nil
 		},
 		"site": func(order) error {
-			browse(strings.TrimRight(r.status().Site, "/") + "/accounts")
+			browse(strings.TrimRight(r.config.Site, "/") + "/accounts")
 			return nil
 		},
 		"quit": func(order) error {
@@ -148,6 +150,9 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 			return
 		}
 		if q.URL.Path == "/api/status" && q.Method == "GET" {
+			if after, err := strconv.ParseInt(q.URL.Query().Get("after"), 10, 64); err == nil { // answered as soon as something is new
+				r.wait(q.Context(), after, 25*time.Second)
+			}
 			answer(w, 200, r.status())
 			return
 		}

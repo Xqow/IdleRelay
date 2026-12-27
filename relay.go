@@ -1,6 +1,6 @@
 package main
 
-// The line to the website, and the connections it asks for. This program only calls out: nothing on the internet can connect to it.
+// The lines to the website, and the connections it asks for. This program only calls out: nothing on the internet can connect to it.
 
 import (
 	"bufio"
@@ -36,6 +36,7 @@ const (
 )
 
 type stream struct {
+	of      *link
 	ID      int64     `json:"id"`
 	Label   string    `json:"label"`
 	Kind    string    `json:"kind"`
@@ -49,21 +50,72 @@ type stream struct {
 // inWindow is set once the program has a window of its own.
 var inWindow atomic.Bool
 
-// Relay is everything that runs. state: "new" (needs a code), "connecting", "on", "refused" (needs a new code).
+// Relay is everything that runs. One computer can serve several people: each has a link of their own, made with a code of their own.
 type Relay struct {
 	mu      sync.Mutex
 	config  *Config
-	state   string
-	problem string
+	ctx     context.Context // nil before run
+	links   []*link
+	next    int64 // for links and streams
 	home    []string
-	line    *line
 	streams map[int64]*stream
 	pending int
-	next    int64
-	about   about
 	events  []event
+	notice  string // why there is no connection any more, for who opens the window then
 	total   atomic.Int64
-	wake    chan struct{}
+	change  int64         // counts what the window should show anew
+	changed chan struct{} // closed at the next change
+}
+
+// link is the connection of one IdleClient user. state: "connecting", "on" or "refused".
+type link struct {
+	*Connection
+	key     int64
+	state   string
+	problem string
+	about   about
+	line    *line
+	ctx     context.Context
+	stop    func()
+}
+
+func (k *link) who() string {
+	if k.User != "" {
+		return k.User
+	}
+	return k.Name
+}
+
+// touch tells the window that something is new. The caller holds r.mu.
+func (r *Relay) touch() {
+	r.change++
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+// wait returns once something changed after that count, or when it took too long.
+func (r *Relay) wait(ctx context.Context, after int64, most time.Duration) int64 {
+	timer := time.NewTimer(most)
+	defer timer.Stop()
+	for {
+		r.mu.Lock()
+		now, changed := r.change, r.changed
+		r.mu.Unlock()
+		if now != after {
+			return now
+		}
+		select {
+		case <-changed:
+			select { // a restart of the website changes everything at once: that is one change
+			case <-time.After(100 * time.Millisecond):
+			case <-ctx.Done():
+			}
+		case <-timer.C:
+			return now
+		case <-ctx.Done():
+			return now
+		}
+	}
 }
 
 // about is what the website says about this connection. It only changes what the window shows, never what gets through.
@@ -95,6 +147,7 @@ func (r *Relay) note(format string, a ...any) {
 func (r *Relay) noted(format string, a ...any) {
 	text := fmt.Sprintf(format, a...)
 	log.Print(text)
+	defer r.touch()
 	if n := len(r.events); n > 0 && r.events[n-1].Text == text {
 		r.events[n-1].At = time.Now().UnixMilli()
 		return
@@ -105,12 +158,55 @@ func (r *Relay) noted(format string, a ...any) {
 	}
 }
 
+// notedFor says whose connection it is, when there are several.
+func (r *Relay) notedFor(k *link, format string, a ...any) {
+	if text := fmt.Sprintf(format, a...); len(r.links) > 1 {
+		r.noted("%s: %s", k.who(), text)
+	} else {
+		r.noted("%s", text)
+	}
+}
+
 func newRelay(c *Config) *Relay {
-	r := &Relay{config: c, state: "connecting", streams: map[int64]*stream{}, wake: make(chan struct{}, 1)}
-	if c.Token == "" {
-		r.state = "new"
+	r := &Relay{config: c, streams: map[int64]*stream{}, changed: make(chan struct{})}
+	for _, one := range c.Connections {
+		r.add(one)
 	}
 	return r
+}
+
+// add makes the link for a connection. The caller holds r.mu, or nobody else knows r yet.
+func (r *Relay) add(c *Connection) {
+	r.next++
+	k := &link{Connection: c, key: r.next, state: "connecting", stop: func() {}}
+	r.links = append(r.links, k)
+	if r.ctx != nil {
+		r.start(k)
+	}
+}
+
+func (r *Relay) start(k *link) {
+	k.ctx, k.stop = context.WithCancel(r.ctx)
+	go r.keep(k)
+}
+
+// remove takes a link out for good. tell: the website makes its token worthless too. The caller holds r.mu.
+func (r *Relay) remove(k *link, tell bool) error {
+	r.links = slices.DeleteFunc(r.links, func(o *link) bool { return o == k })
+	r.config.Connections = slices.DeleteFunc(r.config.Connections, func(o *Connection) bool { return o == k.Connection })
+	l := k.line
+	go func() {
+		if l != nil && tell {
+			l.send([]any{"forgot"})
+		}
+		k.stop()
+		if l != nil {
+			l.conn.Close()
+		}
+		r.drop(k)
+	}()
+	r.touch()
+	return r.config.save()
 }
 
 type line struct {
@@ -131,11 +227,15 @@ func (l *line) send(value any) error {
 }
 
 type refusal struct {
+	gone   bool // the token is worth nothing any more
 	code   int
 	reason string
 }
 
 func (r refusal) Error() string { return r.reason }
+
+// secure is shared, so that a new connection can go on from an old one: less work for both sides.
+var secure = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(8)}
 
 // call opens one connection to the website and turns it into a plain stream.
 func call(site string, headers map[string]string) (net.Conn, error) {
@@ -150,7 +250,7 @@ func call(site string, headers map[string]string) (net.Conn, error) {
 		if port == "" {
 			port = "443"
 		}
-		conn, err = tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(u.Hostname(), port), &tls.Config{ServerName: u.Hostname(), NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12})
+		conn, err = tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(u.Hostname(), port), secure)
 	} else {
 		conn, err = dialer.Dial("tcp", u.Host)
 	}
@@ -180,7 +280,7 @@ func call(site string, headers map[string]string) (net.Conn, error) {
 		if reason == "" {
 			reason = "The website answered " + strconv.Itoa(response.StatusCode) + "."
 		}
-		return nil, refusal{response.StatusCode, reason}
+		return nil, refusal{response.Header.Get("X-Gone") != "", response.StatusCode, reason}
 	}
 	conn.SetDeadline(time.Time{})
 	return &buffered{conn, reader}, nil
@@ -193,90 +293,98 @@ type buffered struct {
 
 func (b *buffered) Read(p []byte) (int, error) { return b.r.Read(p) }
 
-// run keeps the line open until the program ends.
+// run keeps all lines open until the program ends.
 func (r *Relay) run(ctx context.Context) {
+	r.mu.Lock()
+	r.ctx = ctx
+	for _, k := range r.links {
+		r.start(k)
+	}
+	r.mu.Unlock()
+	<-ctx.Done()
+	r.drop(nil)
+}
+
+// keep keeps the line of one link open until it is removed.
+func (r *Relay) keep(k *link) {
 	wait := time.Second
-	for ctx.Err() == nil {
-		r.mu.Lock()
-		token, site, idle := r.config.Token, r.config.Site, r.state == "new" || r.state == "refused"
-		r.mu.Unlock()
-		if !idle {
-			began := time.Now()
-			err := r.connect(ctx, site, token)
-			if time.Since(began) > time.Minute {
-				wait = time.Second
-			}
-			var no refusal
-			r.mu.Lock()
-			if r.config.Token == token && ctx.Err() == nil { // not another one meanwhile
-				if errors.As(err, &no) && (no.code == 403 || no.code == 426) {
-					r.state, r.problem = "refused", no.reason
-				} else {
-					r.state, r.problem = "connecting", "IdleClient cannot be reached right now. AfkRelay tries again by itself."
-					if err != nil {
-						log.Print(err)
-					}
-				}
-				r.noted("%s", r.problem)
-			}
-			r.mu.Unlock()
+	for k.ctx.Err() == nil {
+		began := time.Now()
+		err := r.connect(k)
+		if k.ctx.Err() != nil {
+			return
 		}
-		if idle {
-			wait = time.Hour
-		}
-		select {
-		case <-ctx.Done():
-		case <-r.wake:
+		if time.Since(began) > time.Minute {
 			wait = time.Second
+		}
+		var no refusal
+		r.mu.Lock()
+		switch {
+		case errors.As(err, &no) && no.gone:
+			r.notedFor(k, "This computer is not connected as %s any more.", k.Name)
+			r.notice = "The connection " + k.Name + " was removed on IdleClient, or moved to another computer."
+			r.remove(k, false)
+			r.mu.Unlock()
+			return
+		case errors.As(err, &no) && (no.code == 403 || no.code == 426):
+			k.state, k.problem, wait = "refused", clean(no.reason), time.Hour
+		default:
+			k.state, k.problem = "connecting", "IdleClient cannot be reached right now. AfkRelay tries again by itself."
+			if err != nil {
+				log.Print(err)
+			}
+		}
+		r.notedFor(k, "%s", k.problem)
+		r.mu.Unlock()
+		select {
+		case <-k.ctx.Done():
 		case <-time.After(wait + rand.N(wait/2+time.Second)): // not everybody at the same moment after the website was away
 			wait = min(wait*2, 20*time.Second)
 		}
 	}
 }
 
-func (r *Relay) poke() {
-	select {
-	case r.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (r *Relay) connect(ctx context.Context, site, token string) error {
+func (r *Relay) connect(k *link) error {
 	r.mu.Lock()
 	paused := "0"
 	if r.config.Paused {
 		paused = "1"
 	}
+	site := r.config.Site
 	r.mu.Unlock()
-	conn, err := call(site, map[string]string{"Upgrade": "afk-relay", "Authorization": "Bearer " + token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version})
+	conn, err := call(site, map[string]string{"Upgrade": "afk-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version})
 	if err != nil {
 		return err
 	}
 	l := &line{conn: conn}
 	r.mu.Lock()
-	if r.config.Token != token {
+	if k.ctx.Err() != nil {
 		r.mu.Unlock()
 		conn.Close()
-		return errors.New("replaced")
+		return k.ctx.Err()
 	}
-	r.line, r.state, r.problem, r.about = l, "on", "", about{}
-	r.noted("Connected to IdleClient.")
+	k.line, k.state, k.problem, k.about = l, "on", "", about{}
+	r.notedFor(k, "Connected to IdleClient.")
+	late := r.config.Paused != (paused == "1") // pressed while it connected
 	r.mu.Unlock()
+	if late {
+		l.send([]any{"paused", paused == "0"})
+	}
 	done := make(chan struct{})
 	defer func() {
 		close(done)
 		conn.Close()
 		r.mu.Lock()
-		r.line = nil
+		k.line = nil
 		r.mu.Unlock()
-		r.drop()
+		r.drop(k)
 	}()
 	go func() {
 		tick := time.NewTicker(pingEvery)
 		defer tick.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-k.ctx.Done():
 				conn.Close()
 				return
 			case <-done:
@@ -306,20 +414,23 @@ func (r *Relay) connect(ctx context.Context, site, token string) error {
 		if json.Unmarshal(body, &message) != nil || len(message) == 0 {
 			continue // a ping
 		}
-		r.heard(l, site, token, message)
+		r.heard(k, l, site, message)
 	}
 }
 
 func text(raw json.RawMessage) (s string) { json.Unmarshal(raw, &s); return }
 
-func (r *Relay) heard(l *line, site, token string, m []json.RawMessage) {
+func (r *Relay) heard(k *link, l *line, site string, m []json.RawMessage) {
 	switch {
 	case text(m[0]) == "hello" && len(m) > 1:
-		var hello struct{ Name, Home string }
+		var hello struct{ ID, Name, User, Home string }
 		json.Unmarshal(m[1], &hello)
 		r.mu.Lock()
-		r.config.Name = hello.Name
-		r.config.save()
+		if name, user := clean(hello.Name), clean(hello.User); k.ID != hello.ID || k.Name != name || k.User != user {
+			k.ID, k.Name, k.User = hello.ID, name, user
+			r.config.save()
+			r.touch()
+		}
 		r.mu.Unlock()
 		r.isHome(hello.Home)
 	case text(m[0]) == "about" && len(m) > 1:
@@ -329,29 +440,31 @@ func (r *Relay) heard(l *line, site, token string, m []json.RawMessage) {
 		}
 		now.Why, now.Name = clean(now.Why), clean(now.Name)
 		r.mu.Lock()
-		was := r.about
-		r.about = now
-		if now.Name != "" {
-			r.config.Name = now.Name
+		was := k.about
+		k.about = now
+		if now.Name != "" && now.Name != k.Name {
+			k.Name = now.Name
+			r.config.save()
 		}
 		if now.State != was.State {
 			switch now.State {
 			case "ready":
-				r.noted("Checked: it works for %s.", now.works())
+				r.notedFor(k, "Checked: it works for %s.", now.works())
 			case "failing":
-				r.noted("Checked: %s", now.Why)
+				r.notedFor(k, "Checked: %s", now.Why)
 			}
 		}
 		if now.Accounts != was.Accounts {
-			r.noted("%s", now.uses())
+			r.notedFor(k, "%s", now.uses())
 		}
+		r.touch()
 		r.mu.Unlock()
 	case text(m[0]) == "home" && len(m) > 1:
 		r.isHome(text(m[1]))
 	case text(m[0]) == "open" && len(m) > 5:
 		var port int
 		json.Unmarshal(m[4], &port)
-		go r.open(l, site, token, text(m[1]), text(m[2]), text(m[3]), port, clean(text(m[5])))
+		go r.open(k, l, site, text(m[1]), text(m[2]), text(m[3]), port, clean(text(m[5])))
 	}
 }
 
@@ -397,11 +510,11 @@ func clean(s string) string {
 	return s
 }
 
-func (r *Relay) open(l *line, site, token, ticket, kind, address string, port int, label string) {
+func (r *Relay) open(k *link, l *line, site, ticket, kind, address string, port int, label string) {
 	fail := func(reason string) { l.send([]any{"failed", ticket, reason}) }
 	r.mu.Lock()
 	err := allowed(address, port, r.home)
-	paused, full := r.config.Paused || r.line != l, len(r.streams)+r.pending >= mostStreams
+	paused, full := r.config.Paused || k.line != l, len(r.streams)+r.pending >= mostStreams
 	if err == nil && !paused && !full {
 		r.pending++
 		defer func() { r.mu.Lock(); r.pending--; r.mu.Unlock() }()
@@ -432,25 +545,26 @@ func (r *Relay) open(l *line, site, token, ticket, kind, address string, port in
 		}
 		return
 	}
-	in, err := call(site, map[string]string{"Upgrade": "afk-stream", "Authorization": "Bearer " + token, "X-Ticket": ticket})
+	in, err := call(site, map[string]string{"Upgrade": "afk-stream", "Authorization": "Bearer " + k.Token, "X-Ticket": ticket})
 	if err != nil {
 		out.Close()
 		return
 	}
 	var once sync.Once
-	s := &stream{Label: label, Kind: kind, Address: net.JoinHostPort(address, strconv.Itoa(port)), Since: time.Now()}
+	s := &stream{of: k, Label: label, Kind: kind, Address: net.JoinHostPort(address, strconv.Itoa(port)), Since: time.Now()}
 	s.stop = func() { once.Do(func() { in.Close(); out.Close() }) }
 	defer s.stop()
 	r.mu.Lock()
-	if r.config.Paused || r.line != l {
+	if r.config.Paused || k.line != l {
 		r.mu.Unlock()
 		return
 	}
 	r.next++
 	s.ID = r.next
 	r.streams[s.ID] = s
+	r.touch()
 	r.mu.Unlock()
-	defer func() { r.mu.Lock(); delete(r.streams, s.ID); r.mu.Unlock() }()
+	defer func() { r.mu.Lock(); delete(r.streams, s.ID); r.touch(); r.mu.Unlock() }()
 	if kind == "tcp" {
 		r.tcp(s, in, out, port)
 	} else {
@@ -501,12 +615,17 @@ func (r *Relay) udp(s *stream, in, out net.Conn) {
 	go func() {
 		defer s.stop()
 		defer once.Do(func() { close(proven) })
-		reader, size, begun := bufio.NewReaderSize(in, 65536), make([]byte, 2), false
+		reader, size, begun := bufio.NewReaderSize(in, 8192), make([]byte, 2), false
+		var room []byte
 		for {
 			if _, err := io.ReadFull(reader, size); err != nil {
 				return
 			}
-			data := make([]byte, binary.BigEndian.Uint16(size))
+			n := int(binary.BigEndian.Uint16(size))
+			if n > len(room) {
+				room = make([]byte, max(n, 2048))
+			}
+			data := room[:n]
 			if _, err := io.ReadFull(reader, data); err != nil {
 				return
 			}
@@ -544,11 +663,14 @@ func (r *Relay) udp(s *stream, in, out net.Conn) {
 	}
 }
 
-func (r *Relay) drop() {
+// drop closes what is open: of one link, or everything.
+func (r *Relay) drop(of *link) {
 	r.mu.Lock()
-	list := make([]*stream, 0, len(r.streams))
+	var list []*stream
 	for _, s := range r.streams {
-		list = append(list, s)
+		if of == nil || s.of == of {
+			list = append(list, s)
+		}
 	}
 	r.mu.Unlock()
 	for _, s := range list {
@@ -561,21 +683,26 @@ func (r *Relay) pause(on bool) error {
 	r.mu.Lock()
 	r.config.Paused = on
 	err := r.config.save()
-	l := r.line
+	var lines []*line
+	for _, k := range r.links {
+		if k.line != nil {
+			lines = append(lines, k.line)
+		}
+	}
 	r.mu.Unlock()
 	if on {
-		r.drop()
+		r.drop(nil)
 		r.note("You paused it. Nothing gets through.")
 	} else {
 		r.note("You resumed it.")
 	}
-	if l != nil {
+	for _, l := range lines {
 		go l.send([]any{"paused", on})
 	}
 	return err
 }
 
-// pair trades a code from the website for the token of this relay.
+// pair trades a code from the website for a token. It comes on top of the connections that are there.
 func (r *Relay) pair(code string) error {
 	r.mu.Lock()
 	site := r.config.Site
@@ -593,7 +720,7 @@ func (r *Relay) pair(code string) error {
 		return errors.New("IdleClient cannot be reached. Check your internet connection.")
 	}
 	defer response.Body.Close()
-	var answer struct{ Token, Name, Error string }
+	var answer struct{ ID, Token, Name, User, Error string }
 	json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&answer)
 	if response.StatusCode != 200 || answer.Token == "" {
 		if answer.Error == "" {
@@ -605,53 +732,66 @@ func (r *Relay) pair(code string) error {
 		return errors.New("The website sent something strange.")
 	}
 	r.mu.Lock()
-	r.config.Token, r.config.Name, r.config.Paused = answer.Token, answer.Name, false
-	r.state, r.problem, r.about = "connecting", "", about{}
-	r.noted("You connected this computer as %s.", answer.Name)
-	err = r.config.save()
-	old := r.line
-	r.mu.Unlock()
-	if old != nil {
-		old.conn.Close()
+	defer r.mu.Unlock()
+	one := &Connection{ID: answer.ID, Token: answer.Token, Name: clean(answer.Name), User: clean(answer.User)}
+	for _, k := range slices.Clone(r.links) {
+		if one.ID != "" && k.ID == one.ID { // the same one again, with a new token
+			r.remove(k, false)
+		}
 	}
-	r.poke()
-	return err
+	if len(r.links) == 0 {
+		r.config.Paused = false
+	}
+	r.notice = ""
+	r.config.Connections = append(r.config.Connections, one)
+	r.add(one)
+	if one.User != "" {
+		r.noted("Connected this computer as %s of %s.", one.Name, one.User)
+	} else {
+		r.noted("Connected this computer as %s.", one.Name)
+	}
+	return r.config.save()
 }
 
-// forget disconnects this computer for good.
-func (r *Relay) forget() error {
+// forget disconnects one user for good.
+func (r *Relay) forget(key int64) error {
 	r.mu.Lock()
-	r.config.Token, r.config.Name = "", ""
-	r.state, r.problem, r.about = "new", "", about{}
-	r.noted("You disconnected this computer.")
-	err := r.config.save()
-	old := r.line
-	r.mu.Unlock()
-	if old != nil {
-		old.send([]any{"forgot"}) // the website makes the token worthless too
-		old.conn.Close()
+	defer r.mu.Unlock()
+	for _, k := range r.links {
+		if k.key == key {
+			r.notedFor(k, "You disconnected %s.", k.Name)
+			return r.remove(k, true)
+		}
 	}
-	r.drop()
-	return err
+	return nil // gone already
 }
 
 type status struct {
-	State   string       `json:"state"`
-	Problem string       `json:"problem"`
-	Name    string       `json:"name"`
-	Site    string       `json:"site"`
-	Paused  bool         `json:"paused"`
-	Version string       `json:"version"`
-	Startup *bool        `json:"startup"`
-	Total   int64        `json:"total"`
-	Streams []streamView `json:"streams"`
-	About   about        `json:"about"`
-	Events  []event      `json:"events"`
-	Window  bool         `json:"window"` // shown in its own window, and not in the browser
-	Tray    bool         `json:"tray"`
+	Change      int64        `json:"change"`
+	State       string       `json:"state"` // of all together: new, connecting, on or refused
+	Notice      string       `json:"notice"`
+	Connections []linkView   `json:"connections"`
+	Site        string       `json:"site"`
+	Paused      bool         `json:"paused"`
+	Version     string       `json:"version"`
+	Startup     *bool        `json:"startup"`
+	Total       int64        `json:"total"`
+	Streams     []streamView `json:"streams"`
+	Events      []event      `json:"events"`
+	Window      bool         `json:"window"` // shown in its own window, and not in the browser
+	Tray        bool         `json:"tray"`
+}
+type linkView struct {
+	Key     int64  `json:"key"`
+	Name    string `json:"name"`
+	User    string `json:"user"`
+	State   string `json:"state"`
+	Problem string `json:"problem"`
+	About   about  `json:"about"`
 }
 type streamView struct {
 	ID      int64  `json:"id"`
+	Who     int64  `json:"who"`
 	Label   string `json:"label"`
 	Kind    string `json:"kind"`
 	Address string `json:"address"`
@@ -660,16 +800,72 @@ type streamView struct {
 	Down    int64  `json:"down"`
 }
 
+// state of all links together. on: how many are connected. The caller holds r.mu.
+func (r *Relay) state() (state string, on int) {
+	state = "new"
+	for _, k := range r.links {
+		if k.state == "on" {
+			on++
+		}
+		if state == "new" || state == "refused" {
+			state = k.state
+		}
+	}
+	if on > 0 {
+		state = "on"
+	}
+	return state, on
+}
+
 func (r *Relay) status() status {
 	startup := startsWithComputer()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := status{State: r.state, Problem: r.problem, Name: r.config.Name, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}, About: r.about, Events: append([]event{}, r.events...), Window: inWindow.Load(), Tray: hasTray}
+	state, _ := r.state()
+	s := status{Change: r.change, State: state, Notice: r.notice, Connections: []linkView{}, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}, Events: append([]event{}, r.events...), Window: inWindow.Load(), Tray: hasTray}
+	for _, k := range r.links {
+		s.Connections = append(s.Connections, linkView{k.key, k.Name, k.User, k.state, k.problem, k.about})
+	}
 	for _, x := range r.streams {
-		s.Streams = append(s.Streams, streamView{x.ID, x.Label, x.Kind, x.Address, x.Since.UnixMilli(), x.Up.Load(), x.Down.Load()})
+		s.Streams = append(s.Streams, streamView{x.ID, x.of.key, x.Label, x.Kind, x.Address, x.Since.UnixMilli(), x.Up.Load(), x.Down.Load()})
 	}
 	sort.Slice(s.Streams, func(i, j int) bool { return s.Streams[i].ID < s.Streams[j].ID })
 	return s
+}
+
+// glance is what the icon in the tray shows: "on", "paused" or "wait", and a line of text. ready: there is something to pause.
+func (r *Relay) glance() (icon, text string, paused, ready bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, on := r.state()
+	switch {
+	case state == "new" || state == "refused":
+		return "wait", "Not connected yet", false, false
+	case r.config.Paused:
+		return "paused", "Paused", true, true
+	case state != "on":
+		return "wait", "Connecting ...", false, true
+	}
+	text = "Connected"
+	if on < len(r.links) {
+		text = fmt.Sprintf("%d of %d connected", on, len(r.links))
+	}
+	switch n := len(r.streams); n {
+	case 0:
+		text += ", nothing open right now"
+	case 1:
+		text += ", 1 connection open"
+	default:
+		text += fmt.Sprintf(", %d connections open", n)
+	}
+	return "on", text, false, true
+}
+
+func (r *Relay) toggle() {
+	r.mu.Lock()
+	paused := r.config.Paused
+	r.mu.Unlock()
+	r.pause(!paused)
 }
 
 func system() string {

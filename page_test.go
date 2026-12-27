@@ -9,7 +9,7 @@ import (
 )
 
 func TestPageIsOnlyForThisComputer(t *testing.T) {
-	r := newRelay(&Config{Page: "secret", Token: "t", file: filepath.Join(t.TempDir(), "config.json")})
+	r := newRelay(&Config{Page: "secret", Connections: []*Connection{{Token: "t"}}, file: filepath.Join(t.TempDir(), "config.json")})
 	h := pageHandler(r, "127.0.0.1:47826", "secret", func() {})
 	ask := func(method, path, host, secret string) int {
 		q := httptest.NewRequest(method, path, strings.NewReader(`{"on":true}`))
@@ -42,7 +42,7 @@ func TestPageIsOnlyForThisComputer(t *testing.T) {
 	if ask("POST", "/api/pause", "127.0.0.1:47826", "secret") != 200 || !r.config.Paused {
 		t.Fatal("pause does not work")
 	}
-	if again, err := loadConfig(filepath.Dir(r.config.file)); err != nil || !again.Paused || again.Token != "t" {
+	if again, err := loadConfig(filepath.Dir(r.config.file)); err != nil || !again.Paused || len(again.Connections) != 1 || again.Connections[0].Token != "t" {
 		t.Fatal("a pause has to stay after a restart", err)
 	}
 }

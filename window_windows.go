@@ -6,11 +6,12 @@ package main
 import (
 	"context"
 	_ "embed"
-	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/jchv/go-webview2/pkg/edge"
@@ -33,8 +34,8 @@ var iconWait []byte
 const (
 	wmDestroy, wmMove, wmSize, wmClose, wmSetFocus, wmGetMinMax, wmCommand, wmTimer = 0x2, 0x3, 0x5, 0x10, 0x7, 0x24, 0x111, 0x113
 	wmLeftUp, wmRightUp, wmBalloonClick, wmDpiChanged                               = 0x202, 0x205, 0x405, 0x2E0
-	wmTray, wmShow, wmHide, wmQuit                                                  = 0x8001, 0x8002, 0x8003, 0x8004
-	timerTray, timerAsked                                                           = 1, 2
+	wmTray, wmShow, wmHide, wmQuit, wmTrayNew                                       = 0x8001, 0x8002, 0x8003, 0x8004, 0x8005
+	timerTray, timerAsked, timerFree                                                = 1, 2, 3
 	menuOpen, menuPause, menuQuit                                                   = 11, 12, 13
 )
 
@@ -107,6 +108,7 @@ type window struct {
 	explorer   uintptr
 	toldInTray bool
 	embedding  bool
+	freed      bool // there was a page, and it comes back with the window
 }
 
 var win *window
@@ -180,7 +182,12 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	r, _, _ := registerMessage.Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
 	w.explorer = r
 	w.updateTray()
-	setTimer.Call(w.handle, timerTray, 1000, 0)
+	go func() {
+		for seen := int64(-1); ctx.Err() == nil; {
+			seen = relay.wait(ctx, seen, time.Hour)
+			post(wmTrayNew)
+		}
+	}()
 	context.AfterFunc(ctx, func() { post(wmQuit) })
 	if background {
 		w.balloon("AfkRelay started with Windows", "Its icon is next to the clock, maybe behind the small arrow. Click it to open the window.")
@@ -197,6 +204,22 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 		dispatch.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	winHandle.Store(0)
+}
+
+// browserFlags tell WebView2 to do without what this one small page does not need.
+const browserFlags = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+
+// closeWeb ends WebView2 and its processes. The package has no function for the end, so this calls what Microsoft calls Close and Release.
+func closeWeb(web *edge.Chromium) {
+	const release, end = 2, 24 // their places in ICoreWebView2Controller
+	do := func(object unsafe.Pointer, which uintptr) {
+		table := *(*unsafe.Pointer)(object)
+		syscall.SyscallN(*(*uintptr)(unsafe.Add(table, which*unsafe.Sizeof(uintptr(0)))), uintptr(object))
+	}
+	controller, environment := unsafe.Pointer(web.GetController()), unsafe.Pointer(web.Environment())
+	do(controller, end)
+	do(controller, release)
+	do(environment, release)
 }
 
 // webFolder is where WebView2 keeps its files, and the mark that says that it did not work.
@@ -234,6 +257,9 @@ func (w *window) embed() bool {
 	folder, mark := webFolder()
 	os.MkdirAll(folder, 0o700)
 	os.WriteFile(mark, []byte(version), 0o600)
+	if os.Getenv(browserFlags) == "" {
+		os.Setenv(browserFlags, "--disable-gpu --in-process-gpu --renderer-process-limit=1 --disable-extensions --disable-background-networking --disable-component-update --disable-features=Translate,msSmartScreenProtection,SpareRendererForSitePerProcess")
+	}
 	web := edge.NewChromium()
 	web.DataPath = filepath.Join(folder, "WebView2")
 	web.MessageCallback = func(text string) {
@@ -260,11 +286,35 @@ func (w *window) embed() bool {
 		}
 		c.PutDefaultBackgroundColor(color)
 	}
-	w.web = web
+	w.web, w.freed = web, false
 	inWindow.Store(true)
 	web.Resize()
 	web.Navigate(w.link)
 	return true
+}
+
+// away: nobody can see the page now. What draws it takes far more memory than all the rest, so it goes when the window stays away.
+// A quick look at something else should not cost anything, so that takes a moment.
+func (w *window) away() {
+	if w.web != nil {
+		w.web.Hide()
+		setTimer.Call(w.handle, timerFree, 15000, 0)
+	}
+}
+
+func (w *window) back() {
+	killTimer.Call(w.handle, timerFree)
+	w.web.Show()
+}
+
+func (w *window) free() {
+	killTimer.Call(w.handle, timerFree)
+	if w.web == nil {
+		return
+	}
+	closeWeb(w.web)
+	w.web, w.freed = nil, true
+	debug.FreeOSMemory()
 }
 
 func (w *window) open() {
@@ -285,16 +335,14 @@ func (w *window) open() {
 	} else {
 		show.Call(w.handle, 5)
 	}
-	w.web.Show()
+	w.back()
 	w.web.Resize()
 	foreground.Call(w.handle)
 	w.web.Focus()
 }
 
 func (w *window) hide() {
-	if w.web != nil {
-		w.web.Hide()
-	}
+	w.away()
 	show.Call(w.handle, 0)
 	if !w.toldInTray {
 		w.toldInTray = true
@@ -331,28 +379,8 @@ func short(to []uint16, text string) {
 	copy(to, from)
 }
 
-// says is what the tray shows: which icon, and a line of text.
-func (w *window) says() (icon, text string, paused, ready bool) {
-	s := w.relay.status()
-	switch {
-	case s.State == "new" || s.State == "refused":
-		return "wait", "Not connected yet", false, false
-	case s.Paused:
-		return "paused", "Paused", true, true
-	case s.State != "on":
-		return "wait", "Connecting ...", false, true
-	}
-	open := "nothing open right now"
-	if n := len(s.Streams); n == 1 {
-		open = "1 connection open"
-	} else if n > 1 {
-		open = fmt.Sprintf("%d connections open", n)
-	}
-	return "on", "Connected, " + open, false, true
-}
-
 func (w *window) updateTray() {
-	icon, text, _, _ := w.says()
+	icon, text, _, _ := w.relay.glance()
 	if w.trayThere && w.shown == icon+text {
 		return
 	}
@@ -365,8 +393,10 @@ func (w *window) updateTray() {
 	}
 	if ok, _, _ := notifyIcon.Call(how, uintptr(unsafe.Pointer(d))); ok != 0 {
 		w.trayThere, w.shown = true, icon+text
+		killTimer.Call(w.handle, timerTray)
 	} else {
-		w.trayThere = false // tried again in a second
+		w.trayThere = false
+		setTimer.Call(w.handle, timerTray, 2000, 0) // the taskbar may not be there yet
 	}
 }
 
@@ -379,7 +409,7 @@ func (w *window) balloon(title, text string) {
 }
 
 func (w *window) menu() {
-	_, text, paused, ready := w.says()
+	_, text, paused, ready := w.relay.glance()
 	menu, _, _ := createMenu.Call()
 	defer destroyMenu.Call(menu)
 	add := func(flags, id uintptr, label string) {
@@ -417,6 +447,9 @@ func windowProc(handle, what, wp, lp uintptr) uintptr {
 	case wmHide:
 		w.hide()
 		return 0
+	case wmTrayNew:
+		w.updateTray()
+		return 0
 	case wmQuit:
 		notifyIcon.Call(2, uintptr(unsafe.Pointer(&w.tray)))
 		destroyWindow.Call(handle)
@@ -434,16 +467,19 @@ func windowProc(handle, what, wp, lp uintptr) uintptr {
 		case menuOpen:
 			w.open()
 		case menuPause:
-			go w.relay.pause(!w.relay.status().Paused)
+			go w.relay.toggle()
 		case menuQuit:
 			w.quit()
 		}
 		return 0
 	case wmTimer:
-		if wp == timerAsked {
+		switch wp {
+		case timerAsked:
 			killTimer.Call(handle, timerAsked)
 			w.askNative()
-		} else {
+		case timerFree:
+			w.free()
+		default:
 			w.updateTray()
 		}
 		return 0
@@ -451,8 +487,14 @@ func windowProc(handle, what, wp, lp uintptr) uintptr {
 		w.close()
 		return 0
 	case wmSize:
-		if w.web != nil {
+		switch {
+		case wp == 1: // minimized to the taskbar
+			w.away()
+		case w.web != nil:
+			w.back()
 			w.web.Resize()
+		case w.freed: // and back from there
+			post(wmShow)
 		}
 		return 0
 	case wmMove:
