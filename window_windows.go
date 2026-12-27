@@ -140,7 +140,12 @@ func dark() bool {
 	return err == nil && light == 0
 }
 
-func runWindow(ctx context.Context, relay *Relay, link string, quit func(), background bool) {
+var onScreen atomic.Bool
+
+// windowShown: the user can see the window.
+func windowShown() bool { return onScreen.Load() }
+
+func runWindow(ctx context.Context, relay *Relay, link string, quit func(), background, updated bool) {
 	windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
 	w := &window{relay: relay, quit: quit, link: link, icons: map[string]uintptr{}}
 	win = w
@@ -189,7 +194,9 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 		}
 	}()
 	context.AfterFunc(ctx, func() { post(wmQuit) })
-	if background {
+	if background && updated {
+		w.balloon("IdleRelay was updated", "Version "+version+" runs now, in the tray as before.")
+	} else if background {
 		w.balloon("IdleRelay started with Windows", "Its icon is next to the clock, maybe behind the small arrow. Click it to open the window.")
 	} else {
 		w.open()
@@ -329,6 +336,7 @@ func (w *window) open() {
 	} else {
 		show.Call(w.handle, 5)
 	}
+	onScreen.Store(true)
 	w.back()
 	w.web.Resize()
 	foreground.Call(w.handle)
@@ -336,6 +344,7 @@ func (w *window) open() {
 }
 
 func (w *window) hide() {
+	onScreen.Store(false)
 	w.away()
 	show.Call(w.handle, 0)
 	if !w.toldInTray {
@@ -483,8 +492,10 @@ func windowProc(handle, what, wp, lp uintptr) uintptr {
 	case wmSize:
 		switch {
 		case wp == 1: // minimized to the taskbar
+			onScreen.Store(false)
 			w.away()
 		case w.web != nil:
+			onScreen.Store(true)
 			w.back()
 			w.web.Resize()
 		case w.freed: // and back from there

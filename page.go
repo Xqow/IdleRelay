@@ -4,6 +4,7 @@ package main
 // other websites in your browser, and other users of this computer, cannot read it or press anything on it.
 
 import (
+	"context"
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
@@ -32,21 +33,21 @@ type order struct {
 }
 
 // servePage returns the address of the page. already: IdleRelay runs, and was asked to show its window.
-func servePage(r *Relay, quit func(), open bool) (link string, already bool, err error) {
+func servePage(r *Relay, quit func(), open bool) (link string, already bool, stop func(), err error) {
 	secret := r.config.Page
 	listener, err := net.Listen("tcp", pageAddress)
 	if err != nil {
 		if askOther(secret, open) {
-			return "", true, nil
+			return "", true, nil, nil
 		}
 		if listener, err = listenAgain(); err != nil {
-			return "", false, err
+			return "", false, nil, err
 		}
 	}
 	host := listener.Addr().String()
 	server := &http.Server{Handler: pageHandler(r, host, secret, quit), ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(listener)
-	return "http://" + host + "/#" + secret, false, nil
+	return "http://" + host + "/#" + secret, false, func() { server.Close() }, nil
 }
 
 // askOther finds out whether the program on our address is IdleRelay of this user, and lets it show its window.
@@ -118,6 +119,54 @@ func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
 		"site": func(order) error {
 			browse(strings.TrimRight(r.config.Site, "/") + "/accounts")
 			return nil
+		},
+		"install": func(order) error {
+			program, err := install()
+			if err != nil {
+				return err
+			}
+			if !sameFile(program, self) {
+				r.restartInto(handover{program: program, shown: true, updated: true})
+			}
+			return nil
+		},
+		"uninstall": func(order) error {
+			r.mu.Lock()
+			r.removed = true
+			keys := []int64{}
+			for _, k := range r.links {
+				keys = append(keys, k.key)
+			}
+			r.mu.Unlock()
+			for _, key := range keys {
+				r.forget(key)
+			}
+			time.AfterFunc(1500*time.Millisecond, quit) // the website hears of it first
+			return nil
+		},
+		"update": func(order) error {
+			r.mu.Lock()
+			ready := r.update.Ready
+			r.mu.Unlock()
+			if !ready {
+				if err := r.check(context.Background(), true); err != nil {
+					return err
+				}
+			}
+			r.mu.Lock()
+			ready = r.update.Ready
+			r.mu.Unlock()
+			if ready {
+				r.restartInto(handover{program: self, shown: true, updated: true})
+			}
+			return nil
+		},
+		"auto": func(b order) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.config.NoUpdates = !b.On
+			r.touch()
+			return r.config.save()
 		},
 		"quit": func(order) error {
 			time.AfterFunc(300*time.Millisecond, quit)

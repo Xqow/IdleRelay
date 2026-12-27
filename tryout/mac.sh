@@ -1,5 +1,6 @@
 #!/bin/bash
-# Tries the real app on a real Mac and takes pictures: tryout/mac.sh <IdleRelay.app>
+# Tries the real app on a real Mac and takes pictures: tryout/mac.sh <IdleRelay.app> <older app>
+# The website of tryout/site.go runs with a folder that holds version 9.9.9.
 folder=$(mktemp -d) failed=0; mkdir -p shots
 start() { "$1/Contents/MacOS/IdleRelay" -config "$folder" -site http://127.0.0.1:18811 "${@:2}" 2>> "$folder/log" & pid=$!; }
 ask() { curl -s -m 20 -H "X-Secret: $secret" ${2:+-d "$2"} "http://127.0.0.1:47826/api/$1"; }
@@ -16,4 +17,18 @@ sleep 18; echo "      in the menu bar: $(memory) and $(views) web processes"; ch
 ask open '{}' > /dev/null; sleep 4; check 'and comes back' '[ $(views) -eq $open ]'; screencapture -x shots/4-again.png
 ask quit '{}' > /dev/null; sleep 3; check quits '! kill -0 $pid 2>/dev/null'
 start "$1" -background; sleep 4; check 'started in the menu bar' 'kill -0 $pid'; screencapture -x shots/5-background.png; ask quit '{}' > /dev/null; sleep 3; check 'quits again' '! kill -0 $pid 2>/dev/null'
+# Install, update and remove, with a build that has a version of its own.
+until_() { for _ in $(seq ${2:-40}); do eval "$1" && return; sleep 1; done; return 1; }
+rm -rf "$folder"/*; installed=/Applications/IdleRelay.app
+start "$2" -updates http://127.0.0.1:18811/releases; sleep 5; secret=$(python3 -c "import json;print(json.load(open('$folder/config.json'))['page'])")
+ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; screencapture -x shots/6-not-installed.png
+ask install '{}' > /dev/null
+check 'installed, and the installed one runs' 'until_ "[[ \$(ask status) == *\\\"installed\\\":true* ]]"'
+check 'in Applications' '[ -x $installed/Contents/MacOS/IdleRelay ]'; sleep 3; screencapture -x shots/7-installed.png
+ask quit '{}' > /dev/null; sleep 3; /usr/bin/open -n $installed --args -config "$folder" -site http://127.0.0.1:18811 -updates http://127.0.0.1:18811/releases -background
+check 'it updates by itself' 'until_ "[[ \$(ask status) == *\\\"version\\\":\\\"9.9.9\\\"* ]]" 180'
+check 'still connected after it' 'until_ "[[ \$(ask status) == *\\\"state\\\":\\\"on\\\"* ]]"'
+check 'nothing left over' 'until_ "[ \$(ls -A /Applications | grep -c IdleRelay) = 1 ]"'; screencapture -x shots/8-updated.png
+ask uninstall '{}' > /dev/null
+check 'removed, with its settings' 'until_ "[ ! -e $installed ] && [ ! -e \"$folder/config.json\" ]"'
 cat "$folder/log"; exit $failed

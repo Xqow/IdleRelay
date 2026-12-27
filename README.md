@@ -6,7 +6,7 @@ It does nothing else, and you can read here how.
 
 ## Start it
 
-On IdleClient, press "Add connection", then "My own internet". You get a download and a code.
+On IdleClient, press "Add connection", then "My own internet". You get a download and a code. Open the download and press "Install on this computer".
 
 | Computer | File | Start |
 |---|---|---|
@@ -16,6 +16,22 @@ On IdleClient, press "Add connection", then "My own internet". You get a downloa
 | Raspberry Pi | `idle-relay-pi`, or `idle-relay-pi-32bit` | `chmod +x idle-relay-pi && ./idle-relay-pi -headless -code AAAAA-AAAAA` |
 
 The warnings come because the files are not signed; a certificate costs money every year. `SHA256SUMS` in each release has the checksums, and you can build it yourself.
+
+## Install, update, remove
+
+**Install** copies the program to where your programs are, without administrator rights. You can delete the download afterwards. It also runs without being installed.
+
+| Computer | Where it goes | You find it | Remove it |
+|---|---|---|---|
+| Windows | `%LocalAppData%\Programs\IdleRelay` | Start menu | Settings, Apps, or "Remove IdleRelay" in it |
+| Mac | `/Applications`, or `~/Applications` | Launchpad, Spotlight | "Remove IdleRelay" in it |
+| Linux | `~/.local/bin/idle-relay` | the menu of your desktop | "Remove IdleRelay" in it, or `idle-relay -uninstall` |
+
+Without a screen, `-install` and `-uninstall` do the same as the buttons.
+
+**Updates** come by themselves. It asks GitHub for the newest release after it starts and every six hours, checks the download against the checksums of the release, and starts it once before it takes the place of the old one. A restart happens when nothing is open and you are not looking at the window, or after a day at most; accounts that are on then join again. "Restart now" does it at once, and "Update by itself" turns it off. The checksums come from the same release as the files: whoever can publish a release here can change what runs on your computer.
+
+Versions up to 2.2.0 cannot update: get the newest download once.
 
 ## Share it
 
@@ -44,7 +60,7 @@ The website asks for connections, and these rules in [rules.go](rules.go) decide
 - **Only the people you connected.** The website only asks for connections of the users whose codes you put in. It connects to one website and shows one token for each of them, which can do nothing else.
 - **Only outwards.** It opens no port. Nothing on the internet can connect to your computer through it.
 
-It writes one file, `config.json` in the settings folder of your user, readable only by you: for each connection its token, its name and whose it is, and whether IdleRelay is paused. On Windows, WebView2, which draws the window, keeps its own files in `%LocalAppData%\idle-relay`. "Disconnect" removes the token here and on the website.
+Apart from the program itself (see above), it writes one file, `config.json` in the settings folder of your user, readable only by you: for each connection its token, its name and whose it is, and whether IdleRelay is paused and updates by itself. It talks to one more address than the website: GitHub, for updates. On Windows, WebView2, which draws the window, keeps its own files in `%LocalAppData%\idle-relay`. "Disconnect" removes the token here and on the website.
 
 ## What it needs
 

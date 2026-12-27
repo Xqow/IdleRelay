@@ -4,7 +4,6 @@ package main
 
 import (
 	"errors"
-	"os"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -23,10 +22,7 @@ func startsWithComputer() *bool {
 
 func startWithComputer(on bool) error {
 	failed := errors.New("Windows did not allow this.")
-	program, err := os.Executable()
-	if err != nil {
-		return failed
-	}
+	program := self
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
 	if err != nil {
 		return failed

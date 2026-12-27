@@ -9,11 +9,14 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
+	"time"
 )
 
 var version = "development"
@@ -25,8 +28,9 @@ type Config struct {
 	Site        string        `json:"site"`
 	Connections []*Connection `json:"connections"`
 	Paused      bool          `json:"paused"`
-	Page        string        `json:"page"`            // the secret in the address of the page on this computer
-	Token       string        `json:"token,omitempty"` // Token and Name: the only connection, from versions before 2.1
+	NoUpdates   bool          `json:"noUpdates,omitempty"` // off when the user turned updating off
+	Page        string        `json:"page"`                // the secret in the address of the page on this computer
+	Token       string        `json:"token,omitempty"`     // Token and Name: the only connection, from versions before 2.1
 	Name        string        `json:"name,omitempty"`
 	file        string
 }
@@ -93,12 +97,20 @@ func main() {
 	pause := flag.Bool("pause", false, "start paused; without it a pause from before stays")
 	resume := flag.Bool("resume", false, "end a pause from before")
 	show := flag.Bool("version", false, "show the version")
+	setUp := flag.Bool("install", false, "install it for your user, so it is found like any other program")
+	remove := flag.Bool("uninstall", false, "remove it from this computer again")
+	updated := flag.Bool("updated", false, "this start follows an update or an installation")
+	flag.StringVar(&releases, "updates", releases, "where new versions come from")
 	flag.Parse()
 	if *show {
 		fmt.Println(version)
 		return
 	}
 	log.SetFlags(log.Ldate | log.Ltime)
+	plain := !*setUp && !*remove && !*headless && *code == "" && !*updated
+	if plain && forwardToInstalled(os.Args[1:]) {
+		return
+	}
 	hasTray = hasTray && !*headless
 	config, err := loadConfig(*folder)
 	if err != nil {
@@ -110,6 +122,10 @@ func main() {
 	if *pause || *resume {
 		config.Paused = *pause
 	}
+	if *remove {
+		uninstall(config)
+		return
+	}
 	relay := newRelay(config)
 	if *code != "" {
 		if err := relay.pair(*code); err != nil {
@@ -118,6 +134,25 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	relay.quit = stop
+	tidy()
+	if *setUp {
+		program, err := install()
+		if err != nil {
+			fatal(err)
+		}
+		log.Print("Installed: " + program)
+		return
+	}
+	keepRegistered()
+	// What the program that takes over gets: the same settings, and nothing that only counts once.
+	again := []string{}
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "config", "site", "updates", "headless":
+			again = append(again, "-"+f.Name+"="+f.Value.String())
+		}
+	})
 	if *headless {
 		if len(config.Connections) == 0 {
 			log.Fatal("Add a connection on IdleClient, then start this once with -headless -code AAAAA-AAAAA")
@@ -125,10 +160,12 @@ func main() {
 		if config.Paused {
 			log.Print("Paused. Start it with -resume to go on.")
 		}
+		go relay.updates(ctx, func() bool { return false })
 		relay.run(ctx)
+		takeOver(relay, again)
 		return
 	}
-	link, already, err := servePage(relay, stop, !*quiet)
+	link, already, closePage, err := servePage(relay, stop, !*quiet)
 	if already {
 		return // it runs already, and its window is open now
 	}
@@ -138,9 +175,64 @@ func main() {
 	keepStartup()
 	done := make(chan struct{})
 	go func() { relay.run(ctx); close(done) }()
-	runWindow(ctx, relay, link, stop, *quiet) // until the user quits
+	go relay.updates(ctx, windowShown)
+	runWindow(ctx, relay, link, stop, *quiet, *updated) // until the user quits
 	stop()
 	<-done
+	closePage()
+	takeOver(relay, again)
+}
+
+// takeOver is the last thing: remove the program, or start the one that comes after it.
+func takeOver(r *Relay, args []string) {
+	r.mu.Lock()
+	next, removed, file := r.after, r.removed, r.config.file
+	r.mu.Unlock()
+	if removed {
+		forgetEverything(file)
+		return
+	}
+	if next == nil {
+		return
+	}
+	if !next.shown {
+		args = append(args, "-background")
+	}
+	if next.updated {
+		args = append(args, "-updated")
+	}
+	letOthersComeForward()
+	if err := launch(next.program, args); err != nil {
+		complain("IdleRelay could not start again. Open it yourself.")
+		log.Print(err)
+	}
+}
+
+// uninstall is what Settings, Apps of Windows calls, and -uninstall.
+func uninstall(c *Config) {
+	if !confirmUninstall() {
+		return
+	}
+	// When it runs, it does this itself: it can tell the website on the way.
+	if request, err := http.NewRequest("POST", "http://"+pageAddress+"/api/uninstall", strings.NewReader("{}")); err == nil {
+		request.Header.Set("X-Secret", c.Page)
+		if response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request); err == nil {
+			response.Body.Close()
+			if response.StatusCode == 200 {
+				return
+			}
+		}
+	}
+	forgetEverything(c.file)
+}
+
+// forgetEverything removes the settings with the tokens, and then the program.
+func forgetEverything(file string) {
+	startWithComputer(false)
+	os.Remove(file)
+	os.Remove(file + ".new")
+	os.Remove(filepath.Dir(file)) // only when it is empty
+	removeInstalled()
 }
 
 func fatal(err error) {

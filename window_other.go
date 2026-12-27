@@ -13,7 +13,10 @@ var hasTray = false
 
 var pageLink string
 
-func runWindow(ctx context.Context, _ *Relay, link string, _ func(), background bool) {
+// windowShown: nobody can tell whether a browser has the page open.
+func windowShown() bool { return false }
+
+func runWindow(ctx context.Context, _ *Relay, link string, _ func(), background, _ bool) {
 	pageLink = link
 	log.Print("IdleRelay is here: " + link)
 	if !background {

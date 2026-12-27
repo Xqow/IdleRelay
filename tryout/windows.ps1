@@ -1,5 +1,6 @@
-# Tries the real program on a real Windows desktop and takes pictures: tryout\windows.ps1 <program>
-param($Program)
+# Tries the real program on a real Windows desktop and takes pictures: tryout\windows.ps1 <program> <older program>
+# The website of tryout/site.go runs with a folder that holds version 9.9.9.
+param($Program, $Old)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force shots | Out-Null
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -85,4 +86,37 @@ Check 'opens from there' (Until { (Seen) -and (Ask 'status').window })
 Shot 7-opened
 Ask 'quit' '{}' | Out-Null
 Check 'quits again' (Until { $p.HasExited })
+# Install, update and remove, with a build that has a version of its own. The files go where they go for everybody.
+$folder = Join-Path $env:TEMP ('relay' + (Get-Random))
+$arguments = @('-config', $folder, '-site', 'http://127.0.0.1:18811', '-updates', 'http://127.0.0.1:18811/releases')
+$installed = "$env:LOCALAPPDATA\Programs\IdleRelay\IdleRelay.exe"
+$link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\IdleRelay.lnk"
+$apps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\IdleRelay'
+$p = Start-Process $Old $arguments -PassThru
+Check 'the older one starts' (Until { Seen })
+$secret = (Get-Content "$folder\config.json" | ConvertFrom-Json).page
+Ask 'pair' '{"code":"AAAAA-AAAAA"}' | Out-Null
+Start-Sleep 3
+Shot 8-not-installed
+Ask 'install' '{}' | Out-Null
+Check 'installed, and the installed one runs' (Until { (Ask 'status').installed })
+Check 'its window is open' (Until { Seen })
+Check 'an entry in the Start menu' ((Test-Path $link) -and (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -eq $installed)
+Check 'an entry under Apps' ((Get-ItemProperty $apps).DisplayVersion -eq '1.0.0')
+Start-Sleep 3
+Shot 8-installed
+$again = Start-Process $Old $arguments -PassThru
+Check 'the download opened again only opens the installed one' (Until { $again.HasExited -and (Ask 'status').installed })
+Ask 'quit' '{}' | Out-Null
+Start-Sleep 3
+Start-Process $installed ($arguments + '-background')
+$updated = $false
+foreach ($i in 1..180) { try { if ((Ask 'status').version -eq '9.9.9') { $updated = $true; break } } catch {}; Start-Sleep 1 }
+Check 'it updates by itself in the tray' $updated
+Check 'still in the tray and connected' (Until { -not (Seen) -and (Ask 'status').state -eq 'on' })
+Check 'Apps shows the new version' (Until { (Get-ItemProperty $apps).DisplayVersion -eq '9.9.9' })
+Check 'nothing left over' (Until { @(Get-ChildItem -Force (Split-Path $installed)).Count -eq 1 })
+Shot 9-updated
+Ask 'uninstall' '{}' | Out-Null
+Check 'removed, with its settings' (Until { -not (Test-Path (Split-Path $installed)) -and -not (Test-Path $link) -and -not (Test-Path $apps) -and -not (Test-Path "$folder\config.json") })
 if ($failed) { exit 1 }

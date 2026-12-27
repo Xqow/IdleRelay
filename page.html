@@ -27,7 +27,7 @@ button.quiet { background: none; box-shadow: none; color: var(--soft); padding: 
 button:active { translate: 0 3px; box-shadow: none } button:disabled { opacity: .55; cursor: default }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
 .code { font: 700 24px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 2px; text-align: center; width: 100%; min-height: 54px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--well); color: var(--ink); user-select: text }
-ol { padding-left: 20px; display: grid; gap: 6px } label.check { display: flex; gap: 10px; align-items: center; cursor: pointer } label.check input { width: 20px; height: 20px; accent-color: #ffb52e }
+ol { padding-left: 20px; display: grid; gap: 6px } label.check { display: flex; gap: 10px; align-items: center; cursor: pointer } label.check input { flex: none; width: 20px; height: 20px; accent-color: #ffb52e }
 .error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 10px 14px; font-weight: 700 }
 ul { list-style: none; padding: 0; display: grid } ul:empty { display: none } ul li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between } ul li:first-child { border: 0 } li span { min-width: 0; overflow-wrap: anywhere } li small, .check small { display: block } li > small { flex: none; text-align: right }
 #people li { align-items: center } #people span { flex: 1 } #people .light { flex: none; width: 14px; height: 14px } #people button { min-height: 34px; padding: 0 12px 1px; font-size: 14px }
@@ -40,6 +40,16 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
 <main><div>
   <header><img src="/assets/icon.svg" alt=""><h1>IdleRelay</h1><small id="name"></small></header>
   <p id="error" class="error" role="alert" hidden></p>
+  <section id="updateCard" class="card" hidden>
+    <h2 id="updateTitle"></h2>
+    <p id="updateText" class="hint"></p>
+    <div class="row"><button id="updateNow"></button></div>
+  </section>
+  <section id="installCard" class="card" hidden>
+    <h2>Install IdleRelay</h2>
+    <p id="installText" class="hint"></p>
+    <div class="row"><button id="install">Install on this computer</button></div>
+  </section>
   <form id="pair" class="card" hidden>
     <h2>Connect this computer</h2>
     <p id="notice" class="hint" hidden></p>
@@ -66,8 +76,14 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
   <section class="card">
     <h2>What gets through</h2>
     <p class="hint">Only Minecraft, only for the IdleClient users you connected, and only to servers on the internet. This program blocks everything else, whatever the website asks for: your home network, this computer, all other sites.</p>
+  </section>
+  <section class="card">
+    <h2>This program</h2>
     <label class="check" id="startupRow" hidden><input type="checkbox" id="startup"><span>Start with this computer<small id="startupHint"></small></span></label>
+    <label class="check"><input type="checkbox" id="auto"><span>Update by itself<small>New versions come from GitHub and start when nothing is open, after a day at most.</small></span></label>
     <small id="version"></small>
+    <small id="place"></small>
+    <div class="row"><button id="look">Check for updates</button><button id="uninstall" class="quiet" hidden>Remove IdleRelay</button></div>
   </section>
 </div></main>
 <footer><small id="stays"></small><button id="quit" class="quiet">Quit</button><button id="tray" hidden></button></footer>
@@ -154,7 +170,17 @@ function show(s) {
   write($('startupHint'), s.tray ? `Then it opens in the ${place}.` : 'Then it runs without opening this page.')
   $('tray').hidden = !s.window; write($('tray'), mac ? 'Keep in the menu bar' : 'Minimize to tray')
   write($('stays'), s.window ? '' : `Closing this page does not stop IdleRelay.${s.tray ? ` Its icon is in the ${place}.` : ''}`)
-  write($('version'), `Version ${s.version} · ${s.site.replace(/^https?:\/\//, '')}`)
+  write($('version'), [`Version ${s.version}`, s.site.replace(/^https?:\/\//, ''), s.update.note].filter(Boolean).join(' · '))
+  write($('place'), (s.installed ? 'Installed in ' : 'Not installed. It runs from ') + s.place)
+  $('auto').checked = s.autoUpdate; $('uninstall').hidden = !s.installed
+  $('installCard').hidden = s.installed; $('install').className = !fresh && !s.paused && $('choose').hidden ? 'main' : ''
+  write($('installText'), `It gets ${s.system === 'windows' ? 'an entry in the Start menu, and one under Settings, Apps' : s.system === 'darwin' ? 'a place in Applications, so Launchpad and Spotlight find it' : 'an entry in the menu of your desktop'}. Your connections stay. You can delete the download afterwards.`)
+  const u = s.update
+  $('updateCard').hidden = !u.newer
+  write($('updateTitle'), `Version ${u.newer} is ${u.ready ? 'ready' : u.busy ? 'on its way' : 'there'}`)
+  write($('updateText'), u.ready ? `A restart takes a few seconds${s.streams.length ? '. Accounts that use this connection leave the game and join again' : ''}.` + (s.autoUpdate ? ' Otherwise it happens by itself once nothing is open and this window is away, or after a day.' : '') : u.busy ? 'Downloading.' : 'Updating by itself is off.')
+  write($('updateNow'), u.ready ? 'Restart now' : 'Update'); $('updateNow').disabled = u.busy
+  $('look').disabled = u.busy; $('look').hidden = Boolean(u.newer)
   $('error').dataset.gone && (delete $('error').dataset.gone, fail(''))
 }
 const act = async (button, what, body, done, where) => {
@@ -169,7 +195,8 @@ function question(title, text, choices) {
   if (!$('ask').open) $('ask').showModal()
 }
 const leaves = () => now?.streams.length ? 'Accounts that use this connection leave the game.' : 'Accounts cannot connect through this computer until you start it again.'
-const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'IdleRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } })
+const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => gone())
+function gone() { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'IdleRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } }
 /** The window calls this when somebody clicks its X. */
 function askToClose() {
   window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.relay?.postMessage('asked')
@@ -188,6 +215,11 @@ function leave(key) {
 }
 $('toSite').onclick = $('choose').onclick = e => act(e.currentTarget, 'site')
 $('pause').onclick = () => act($('pause'), 'pause', { on: !now.paused })
+$('install').onclick = () => act($('install'), 'install')
+$('updateNow').onclick = () => act($('updateNow'), 'update')
+$('look').onclick = () => act($('look'), 'update')
+$('auto').onchange = () => act($('auto'), 'auto', { on: $('auto').checked })
+$('uninstall').onclick = () => question('Remove IdleRelay?', 'It is taken off this computer, with its connections. Accounts that use this connection leave the game.', [['Cancel', 'quiet'], ['Remove', 'main', () => act(null, 'uninstall', {}, gone)]])
 $('startup').onchange = () => act($('startup'), 'startup', { on: $('startup').checked })
 $('quit').onclick = () => question('Quit IdleRelay?', leaves(), [['Cancel', 'quiet'], ['Quit', 'main', quit]])
 $('tray').onclick = toTray

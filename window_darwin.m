@@ -17,6 +17,7 @@ static void onMain(dispatch_block_t work) { dispatch_async(dispatch_get_main_que
 @end
 
 static Relay *relay;
+static volatile int shows; // read from other threads
 
 @implementation Relay
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
@@ -69,14 +70,16 @@ static Relay *relay;
   }
   [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
   [self.window makeKeyAndOrderFront:nil];
+  shows = 1;
   [NSApp activateIgnoringOtherApps:YES];
 }
 - (void)hide {
   [self.window orderOut:nil];
+  shows = 0;
   [self freeLater];
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; // only the icon in the menu bar is left
 }
-- (void)windowDidMiniaturize:(NSNotification *)n { [self freeLater]; }
+- (void)windowDidMiniaturize:(NSNotification *)n { shows = 0; [self freeLater]; }
 - (void)windowDidDeminiaturize:(NSNotification *)n { [self open:nil]; }
 // A quick look away should not cost anything, so it stays for a moment.
 - (void)freeLater {
@@ -125,6 +128,7 @@ void runApp(const char *link, int background) {
   }
 }
 void openWindow(void) { onMain(^{ [relay open:nil]; }); }
+int windowShows(void) { return shows; }
 void closeWindow(void) { onMain(^{ [relay hide]; }); }
 void stopApp(void) {
   onMain(^{

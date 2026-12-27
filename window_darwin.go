@@ -10,6 +10,7 @@ package main
 // void openWindow(void);
 // void closeWindow(void);
 // void stopApp(void);
+// int windowShows(void);
 // void setMenu(const char *text, int kind, int paused, int ready);
 // void showProblem(const char *text);
 import "C"
@@ -25,7 +26,10 @@ var hasTray = true
 var theRelay *Relay
 var theQuit func()
 
-func runWindow(ctx context.Context, relay *Relay, link string, quit func(), background bool) {
+// windowShown: the user can see the window.
+func windowShown() bool { return C.windowShows() != 0 }
+
+func runWindow(ctx context.Context, relay *Relay, link string, quit func(), background, _ bool) {
 	theRelay, theQuit = relay, quit
 	inWindow.Store(true)
 	context.AfterFunc(ctx, func() { C.stopApp() })

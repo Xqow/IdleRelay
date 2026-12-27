@@ -15,10 +15,19 @@ jobs:
         with: { go-version-file: go.mod }
       - run: go vet . && go test .
       - run: ./build.sh "$(if [[ $GITHUB_REF == refs/tags/v* ]]; then echo "${GITHUB_REF_NAME#v}"; else echo 0.0.0; fi)"
+      # Two builds with versions of their own, to try out installing and updating.
+      - run: ./build.sh 1.0.0 try-old && ./build.sh 9.9.9 try-new
+      - if: runner.os == 'Linux'
+        run: |
+          go build -o site tryout/site.go && (./site try-new &)
+          tryout/linux.sh try-old/idle-relay-linux
       - if: runner.os == 'macOS'
         run: |
-          go build -o site tryout/site.go && (./site &)
-          tryout/mac.sh dist/IdleRelay.app
+          go build -o site tryout/site.go && (./site try-new &)
+          tryout/mac.sh dist/IdleRelay.app try-old/IdleRelay.app
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with: { name: tryout-windows, path: "try-*/idle-relay-windows.exe" }
       - if: always() && runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with: { name: shots-mac, path: shots }
@@ -34,11 +43,13 @@ jobs:
       - run: go test .
       - uses: actions/download-artifact@v4
         with: { name: files-ubuntu-latest, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: tryout-windows, path: tryout-windows }
       - shell: pwsh
         run: |
           go build -o site.exe tryout/site.go
-          Start-Process .\site.exe -WindowStyle Hidden
-          ./tryout/windows.ps1 (Resolve-Path dist\idle-relay-windows.exe)
+          Start-Process .\site.exe -ArgumentList (Resolve-Path tryout-windows\try-new) -WindowStyle Hidden
+          ./tryout/windows.ps1 (Resolve-Path dist\idle-relay-windows.exe) (Resolve-Path tryout-windows\try-old\idle-relay-windows.exe)
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shots-windows, path: shots }

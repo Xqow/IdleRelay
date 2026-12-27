@@ -56,7 +56,11 @@ type Relay struct {
 	config  *Config
 	ctx     context.Context // nil before run
 	links   []*link
-	next    int64 // for links and streams
+	next    int64     // for links and streams
+	after   *handover // who takes over when this program ends
+	quit    func()
+	removed bool // the user removes the program
+	update  update
 	home    []string
 	streams map[int64]*stream
 	pending int
@@ -168,7 +172,7 @@ func (r *Relay) notedFor(k *link, format string, a ...any) {
 }
 
 func newRelay(c *Config) *Relay {
-	r := &Relay{config: c, streams: map[int64]*stream{}, changed: make(chan struct{})}
+	r := &Relay{config: c, streams: map[int64]*stream{}, changed: make(chan struct{}), quit: func() {}}
 	for _, one := range c.Connections {
 		r.add(one)
 	}
@@ -780,6 +784,11 @@ type status struct {
 	Events      []event      `json:"events"`
 	Window      bool         `json:"window"` // shown in its own window, and not in the browser
 	Tray        bool         `json:"tray"`
+	System      string       `json:"system"`
+	Place       string       `json:"place"` // where the program is
+	Installed   bool         `json:"installed"`
+	AutoUpdate  bool         `json:"autoUpdate"`
+	Update      update       `json:"update"`
 }
 type linkView struct {
 	Key     int64  `json:"key"`
@@ -818,11 +827,11 @@ func (r *Relay) state() (state string, on int) {
 }
 
 func (r *Relay) status() status {
-	startup := startsWithComputer()
+	startup, installed := startsWithComputer(), isInstalled()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, _ := r.state()
-	s := status{Change: r.change, State: state, Notice: r.notice, Connections: []linkView{}, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}, Events: append([]event{}, r.events...), Window: inWindow.Load(), Tray: hasTray}
+	s := status{Change: r.change, State: state, Notice: r.notice, Connections: []linkView{}, Site: r.config.Site, Paused: r.config.Paused, Version: version, Startup: startup, Total: r.total.Load(), Streams: []streamView{}, Events: append([]event{}, r.events...), Window: inWindow.Load(), Tray: hasTray, System: runtime.GOOS, Place: appPath(), Installed: installed, AutoUpdate: !r.config.NoUpdates, Update: r.update}
 	for _, k := range r.links {
 		s.Connections = append(s.Connections, linkView{k.key, k.Name, k.User, k.state, k.problem, k.about})
 	}
