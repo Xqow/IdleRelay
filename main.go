@@ -21,7 +21,7 @@ import (
 
 var version = "development"
 
-const usual = "https://afk.xfirebox.net"
+const usual = "https://idle.xfirebox.net"
 
 // Config is the only file this program writes: config.json in the folder for settings of your user, readable only by you.
 type Config struct {

@@ -1,6 +1,6 @@
 # IdleRelay
 
-A small program for [IdleClient](https://afk.xfirebox.net). While it runs on your PC, your Minecraft accounts there join their servers from your home internet connection. Servers see your own IP address.
+A small program for [IdleClient](https://idle.xfirebox.net). While it runs on your PC, your Minecraft accounts there join their servers from your home internet connection. Servers see your own IP address.
 
 It does nothing else, and you can read here how.
 
