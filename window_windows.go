@@ -206,9 +206,6 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	winHandle.Store(0)
 }
 
-// browserFlags tell WebView2 to do without what this one small page does not need.
-const browserFlags = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
-
 // closeWeb ends WebView2 and its processes. The package has no function for the end, so this calls what Microsoft calls Close and Release.
 func closeWeb(web *edge.Chromium) {
 	const release, end = 2, 24 // their places in ICoreWebView2Controller
@@ -257,9 +254,6 @@ func (w *window) embed() bool {
 	folder, mark := webFolder()
 	os.MkdirAll(folder, 0o700)
 	os.WriteFile(mark, []byte(version), 0o600)
-	if os.Getenv(browserFlags) == "" {
-		os.Setenv(browserFlags, "--disable-gpu --in-process-gpu --renderer-process-limit=1 --disable-extensions --disable-background-networking --disable-component-update --disable-features=Translate,msSmartScreenProtection,SpareRendererForSitePerProcess")
-	}
 	web := edge.NewChromium()
 	web.DataPath = filepath.Join(folder, "WebView2")
 	web.MessageCallback = func(text string) {
