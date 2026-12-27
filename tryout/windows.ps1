@@ -85,11 +85,15 @@ Check 'opens from there' (Until { (Seen) -and (Ask 'status').window })
 Shot 7-opened
 Ask 'quit' '{}' | Out-Null
 Check 'quits again' (Until { $p.HasExited })
-if ($env:COMPARE) { foreach ($flags in '--x', '--disable-gpu', '--in-process-gpu', '--disable-gpu --in-process-gpu', '--disable-gpu --in-process-gpu --renderer-process-limit=1 --disable-features=Translate,SpareRendererForSitePerProcess --js-flags=--lite-mode') {
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $flags
-  $p = Start-Process $Program $arguments -PassThru; Until { (Ask 'status').window } | Out-Null; Start-Sleep 10
-  $m = Memory $p.Id; "      $($m.MB) MB in $($m.Processes) processes with $flags"
-  Get-CimInstance Win32_Process | Where-Object Name -eq 'msedgewebview2.exe' | ForEach-Object { $t = if ($_.CommandLine -match '--type=(\S+)( --utility-sub-type=(\S+))?') { $Matches[1] + ' ' + $Matches[3] } else { 'browser' }; $i = $_.ProcessId; "         $t $([math]::Round((Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$i").WorkingSetPrivate / 1MB, 1))" }
-  Ask 'quit' '{}' | Out-Null; $p.WaitForExit(8000) | Out-Null; Start-Sleep 3
+if ($env:COMPARE) { foreach ($flags in '--x', '--disable-gpu', '--in-process-gpu', '--disable-gpu --in-process-gpu', '--disable-gpu --in-process-gpu --renderer-process-limit=1 --disable-features=Translate,SpareRendererForSitePerProcess') {
+  # Not as an administrator, because WebView2 does not listen to these then.
+  $run = "$env:TEMP\run.cmd"; "set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$flags`r`nstart `"`" `"$Program`" -config C:\Users\Public\relay -site http://127.0.0.1:18811" | Set-Content $run
+  runas /trustlevel:0x20000 "cmd /c $run" | Out-Null
+  Start-Sleep 5; $secret = (Get-Content C:\Users\Public\relay\config.json | ConvertFrom-Json).page
+  Until { (Ask 'status').window } | Out-Null; Start-Sleep 10
+  $id = (Get-Process -Name 'afk-relay-windows').Id; $m = Memory $id; "      $($m.MB) MB in $($m.Processes) processes with $flags"
+  Get-CimInstance Win32_Process | Where-Object Name -eq 'msedgewebview2.exe' | ForEach-Object { $t = if ($_.CommandLine -match '--type=(\S+)( --utility-sub-type=(\S+))?') { $Matches[1] + ' ' + $Matches[3] } else { 'browser' + $(if ($_.CommandLine -match [regex]::Escape($flags.Split(' ')[0])) { ' has the flags' }) }; $i = $_.ProcessId; "         $t $([math]::Round((Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$i").WorkingSetPrivate / 1MB, 1))" }
+  Shot "8-$($flags.Length)"
+  Ask 'quit' '{}' | Out-Null; Start-Sleep 5
 } }
 if ($failed) { exit 1 }

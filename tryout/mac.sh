@@ -8,7 +8,7 @@ start "$1"; sleep 6; secret=$(python3 -c "import json;print(json.load(open('$fol
 check 'it runs' 'kill -0 $pid'; check 'a window of its own' '[[ $(ask status) == *\"window\":true* ]]'; screencapture -x shots/1-new.png
 ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; check connected '[[ $(ask status) == *\"state\":\"on\"* ]]'; screencapture -x shots/2-connected.png
 ask pair '{"code":"BBBBB-BBBBB"}' > /dev/null; sleep 3; check 'a second person' '[[ $(ask status | grep -o "\"state\":\"on\"" | wc -l) -eq 3 ]]'; screencapture -x shots/2-two.png
-views() { pgrep -f com.apple.WebKit.WebContent | wc -l; }; memory() { ps -o rss= -p $pid | awk '{print int($1/1024) " MB"}'; }
+views() { pgrep -f com.apple.WebKit.WebContent | wc -l; }; memory() { footprint -p $pid 2>/dev/null | grep -o 'Footprint: [0-9]* [KM]B' | head -1; }
 open=$(views); echo "      window open: $(memory) and $open web processes"
 osascript -e 'tell application "System Events" to click button 1 of window 1 of process "AfkRelay"'; sleep 3; check 'the red button only asks' 'kill -0 $pid'; screencapture -x shots/2-close.png
 ask tray '{}' > /dev/null; sleep 2; check 'only in the menu bar, still running' 'kill -0 $pid && [[ $(ask status) == *\"state\":\"on\"* ]]'; screencapture -x shots/3-menubar.png
