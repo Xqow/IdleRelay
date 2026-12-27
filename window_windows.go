@@ -125,7 +125,7 @@ func letOthersComeForward() { allowForeground.Call(^uintptr(0)) }
 func wide(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 
 func ask(text string, kind uintptr) uintptr {
-	r, _, _ := messageBox.Call(winHandle.Load(), uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("AfkRelay"))), kind|0x10000)
+	r, _, _ := messageBox.Call(winHandle.Load(), uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("IdleRelay"))), kind|0x10000)
 	return r
 }
 func complain(text string) { ask(text, 0x10) }
@@ -155,7 +155,7 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 		paper = 0x582a2c
 	}
 	brush, _, _ := solidBrush.Call(paper)
-	name := wide("AfkRelayWindow")
+	name := wide("IdleRelayWindow")
 	class := windowClass{Proc: syscall.NewCallback(windowProc), Instance: module, Icon: icon, SmallIcon: icon, Cursor: cursor, Background: brush, Name: name}
 	class.Size = uint32(unsafe.Sizeof(class))
 	registerClass.Call(uintptr(unsafe.Pointer(&class)))
@@ -168,7 +168,7 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	workArea.Call(0x30, 0, uintptr(unsafe.Pointer(&area)), 0)
 	width, height := min(int32(480*dpi/96), area.Right-area.Left), min(int32(760*dpi/96), area.Bottom-area.Top)
 	x, y := area.Left+(area.Right-area.Left-width)/2, area.Top+(area.Bottom-area.Top-height)/2
-	w.handle, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("AfkRelay"))), 0xCF0000|0x2000000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, module, 0)
+	w.handle, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("IdleRelay"))), 0xCF0000|0x2000000, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, module, 0)
 	if w.handle == 0 {
 		browse(link) // still better than nothing at all
 		<-ctx.Done()
@@ -190,7 +190,7 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	}()
 	context.AfterFunc(ctx, func() { post(wmQuit) })
 	if background {
-		w.balloon("AfkRelay started with Windows", "Its icon is next to the clock, maybe behind the small arrow. Click it to open the window.")
+		w.balloon("IdleRelay started with Windows", "Its icon is next to the clock, maybe behind the small arrow. Click it to open the window.")
 	} else {
 		w.open()
 	}
@@ -225,7 +225,7 @@ func webFolder() (folder, mark string) {
 	if err != nil {
 		base = os.TempDir()
 	}
-	folder = filepath.Join(base, "afk-relay")
+	folder = filepath.Join(base, "idle-relay")
 	return folder, filepath.Join(folder, "window-failed")
 }
 
@@ -340,7 +340,7 @@ func (w *window) hide() {
 	show.Call(w.handle, 0)
 	if !w.toldInTray {
 		w.toldInTray = true
-		w.balloon("AfkRelay is in the tray", "It goes on running. Its icon is next to the clock, maybe behind the small arrow. Click it to open the window, right-click it to pause or quit.")
+		w.balloon("IdleRelay is in the tray", "It goes on running. Its icon is next to the clock, maybe behind the small arrow. Click it to open the window, right-click it to pause or quit.")
 	}
 }
 
@@ -355,7 +355,7 @@ func (w *window) close() {
 }
 
 func (w *window) askNative() {
-	switch ask("Should AfkRelay go on running in the tray?\n\nYes: minimize to the tray.\nNo: quit. Accounts that use this connection leave the game.", 0x23) {
+	switch ask("Should IdleRelay go on running in the tray?\n\nYes: minimize to the tray.\nNo: quit. Accounts that use this connection leave the game.", 0x23) {
 	case 6:
 		w.hide()
 	case 7:
@@ -380,7 +380,7 @@ func (w *window) updateTray() {
 	}
 	d := &w.tray
 	d.Size, d.Window, d.ID, d.Callback, d.Icon, d.Flags = uint32(unsafe.Sizeof(*d)), w.handle, 1, wmTray, w.icons[icon], 1|2|4
-	short(d.Tip[:], "AfkRelay: "+text)
+	short(d.Tip[:], "IdleRelay: "+text)
 	how := uintptr(0)
 	if w.trayThere {
 		how = 1
@@ -411,7 +411,7 @@ func (w *window) menu() {
 	}
 	add(1, 0, text)
 	add(0x800, 0, "")
-	add(0, menuOpen, "Open AfkRelay")
+	add(0, menuOpen, "Open IdleRelay")
 	if ready {
 		if paused {
 			add(0, menuPause, "Resume")

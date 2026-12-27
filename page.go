@@ -31,7 +31,7 @@ type order struct {
 	On   bool
 }
 
-// servePage returns the address of the page. already: AfkRelay runs, and was asked to show its window.
+// servePage returns the address of the page. already: IdleRelay runs, and was asked to show its window.
 func servePage(r *Relay, quit func(), open bool) (link string, already bool, err error) {
 	secret := r.config.Page
 	listener, err := net.Listen("tcp", pageAddress)
@@ -49,7 +49,7 @@ func servePage(r *Relay, quit func(), open bool) (link string, already bool, err
 	return "http://" + host + "/#" + secret, false, nil
 }
 
-// askOther finds out whether the program on our address is AfkRelay of this user, and lets it show its window.
+// askOther finds out whether the program on our address is IdleRelay of this user, and lets it show its window.
 // Another version makes room instead: whoever starts a new version wants that one, and two of them would push each other out.
 func askOther(secret string, open bool) bool {
 	ask := func(method, what string) (version string, ok bool) {

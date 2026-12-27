@@ -15,7 +15,7 @@ func startsWithComputer() *bool {
 	on := false
 	if key, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE); err == nil {
 		defer key.Close()
-		_, _, err = key.GetStringValue("AfkRelay")
+		_, _, err = key.GetStringValue("IdleRelay")
 		on = err == nil
 	}
 	return &on
@@ -33,9 +33,9 @@ func startWithComputer(on bool) error {
 	}
 	defer key.Close()
 	if on {
-		err = key.SetStringValue("AfkRelay", `"`+program+`" -background`)
+		err = key.SetStringValue("IdleRelay", `"`+program+`" -background`)
 	} else {
-		err = key.DeleteValue("AfkRelay")
+		err = key.DeleteValue("IdleRelay")
 	}
 	if err != nil && !errors.Is(err, registry.ErrNotExist) {
 		return failed

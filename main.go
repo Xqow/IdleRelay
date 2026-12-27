@@ -1,4 +1,4 @@
-// AfkRelay lets your own IdleClient accounts join Minecraft servers from your home internet connection, and nothing else. See README.md.
+// IdleRelay lets your own IdleClient accounts join Minecraft servers from your home internet connection, and nothing else. See README.md.
 package main
 
 import (
@@ -45,7 +45,7 @@ func loadConfig(folder string) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		folder = filepath.Join(base, "afk-relay")
+		folder = filepath.Join(base, "idle-relay")
 	}
 	c := &Config{file: filepath.Join(folder, "config.json")}
 	if data, err := os.ReadFile(c.file); err == nil {

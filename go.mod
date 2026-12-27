@@ -1,4 +1,4 @@
-module github.com/Xqow/afk-relay
+module github.com/Xqow/IdleRelay
 
 go 1.27
 

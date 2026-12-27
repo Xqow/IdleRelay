@@ -10,7 +10,7 @@ $failed = $false
 function Shot($name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\shots\$name.png") }
 function Until($test) { foreach ($i in 1..60) { try { if (& $test) { return $true } } catch {}; Start-Sleep -Milliseconds 500 }; $false }
 function Check($what, $ok) { if ($ok) { "ok    $what" } else { "FAIL  $what"; $script:failed = $true } }
-function Seen { [W]::IsWindowVisible([W]::FindWindow('AfkRelayWindow', 'AfkRelay')) }
+function Seen { [W]::IsWindowVisible([W]::FindWindow('IdleRelayWindow', 'IdleRelay')) }
 # What the Task Manager shows as memory, in MB, of the program and everything it started.
 function Memory($id) {
   $all = Get-CimInstance Win32_Process; $ids = @($id)
@@ -38,7 +38,7 @@ Check 'a second person' (((Ask 'status').connections | Where-Object state -eq 'o
 Shot 2-two
 $open = Memory $p.Id; $before = Cpu $p.Id; Start-Sleep 20; $used = (Cpu $p.Id) - $before
 "      window open: $($open.MB) MB in $($open.Processes) processes, $([math]::Round($used * 1000)) ms of processor time in 20 s"
-[W]::PostMessage([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 0x10, 0, 0) | Out-Null
+[W]::PostMessage([W]::FindWindow('IdleRelayWindow', 'IdleRelay'), 0x10, 0, 0) | Out-Null
 Start-Sleep 3
 Check 'the X only asks' ((Seen) -and -not $p.HasExited)
 Shot 3-close
@@ -46,7 +46,7 @@ Ask 'tray' '{}' | Out-Null
 Start-Sleep 2
 Check 'in the tray, still running' (-not (Seen) -and -not $p.HasExited -and (Ask 'status').state -eq 'on')
 Shot 4-tray
-[W]::PostMessage([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 0x8001, 0, 0x205) | Out-Null
+[W]::PostMessage([W]::FindWindow('IdleRelayWindow', 'IdleRelay'), 0x8001, 0, 0x205) | Out-Null
 Start-Sleep 2
 Shot 4-menu
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
@@ -54,15 +54,15 @@ Start-Sleep 20
 $tray = Memory $p.Id; $before = Cpu $p.Id; Start-Sleep 20; $used = (Cpu $p.Id) - $before
 "      in the tray: $($tray.MB) MB in $($tray.Processes) processes, $([math]::Round($used * 1000)) ms of processor time in 20 s"
 Check 'in the tray nothing but the program itself is left' ($tray.Processes -eq 1 -and $tray.MB -lt 40)
-[W]::PostMessage([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 0x8001, 0, 0x202) | Out-Null
+[W]::PostMessage([W]::FindWindow('IdleRelayWindow', 'IdleRelay'), 0x8001, 0, 0x202) | Out-Null
 Start-Sleep 2
 Check 'a click on the icon opens it' (Until { (Seen) -and (Memory $p.Id).Processes -gt 1 })
 Start-Sleep 3
 Shot 4-back
-[W]::ShowWindow([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 6) | Out-Null
+[W]::ShowWindow([W]::FindWindow('IdleRelayWindow', 'IdleRelay'), 6) | Out-Null
 Start-Sleep 18
 Check 'minimized to the taskbar it needs no page either' ((Memory $p.Id).Processes -eq 1 -and -not $p.HasExited)
-[W]::ShowWindow([W]::FindWindow('AfkRelayWindow', 'AfkRelay'), 9) | Out-Null
+[W]::ShowWindow([W]::FindWindow('IdleRelayWindow', 'IdleRelay'), 9) | Out-Null
 Check 'and the page comes back' (Until { (Memory $p.Id).Processes -gt 1 })
 Start-Sleep 3
 Shot 4-restored
@@ -71,7 +71,7 @@ Start-Sleep 1
 $again = Start-Process $Program $arguments -PassThru
 Check 'a second start only opens the window' (Until { (Seen) -and $again.HasExited })
 Shot 5-again
-Check 'starts with Windows' ((Ask 'startup' '{"on":true}').startup -and (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').AfkRelay -like '*-background')
+Check 'starts with Windows' ((Ask 'startup' '{"on":true}').startup -and (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').IdleRelay -like '*-background')
 Check 'and not any more' (-not (Ask 'startup' '{"on":false}').startup)
 Ask 'quit' '{}' | Out-Null
 Check 'quits' (Until { $p.HasExited })

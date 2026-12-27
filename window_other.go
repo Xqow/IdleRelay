@@ -15,7 +15,7 @@ var pageLink string
 
 func runWindow(ctx context.Context, _ *Relay, link string, _ func(), background bool) {
 	pageLink = link
-	log.Print("AfkRelay is here: " + link)
+	log.Print("IdleRelay is here: " + link)
 	if !background {
 		browse(link)
 	}

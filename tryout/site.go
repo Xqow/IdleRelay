@@ -35,7 +35,7 @@ func main() {
 			return
 		}
 		defer c.Close()
-		fmt.Fprint(c, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: afk-relay\r\n\r\n")
+		fmt.Fprint(c, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: idle-relay\r\n\r\n")
 		send := func(v any) {
 			b, _ := json.Marshal(v)
 			c.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...))

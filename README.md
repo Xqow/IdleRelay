@@ -1,4 +1,4 @@
-# AfkRelay
+# IdleRelay
 
 A small program for [IdleClient](https://afk.xfirebox.net). While it runs on your PC, your Minecraft accounts there join their servers from your home internet connection. Servers see your own IP address.
 
@@ -10,16 +10,16 @@ On IdleClient, press "Add connection", then "My own internet". You get a downloa
 
 | Computer | File | Start |
 |---|---|---|
-| Windows | `afk-relay-windows.exe` | Open it. If Windows says "Windows protected your PC": "More info", then "Run anyway" |
-| Mac (macOS 12 and newer) | `afk-relay-mac.zip` | Unpack it and open AfkRelay. If macOS refuses: System Settings, Privacy & Security, "Open Anyway" |
-| Linux | `afk-relay-linux` | `chmod +x afk-relay-linux && ./afk-relay-linux` |
-| Raspberry Pi | `afk-relay-pi`, or `afk-relay-pi-32bit` | `chmod +x afk-relay-pi && ./afk-relay-pi -headless -code AAAAA-AAAAA` |
+| Windows | `idle-relay-windows.exe` | Open it. If Windows says "Windows protected your PC": "More info", then "Run anyway" |
+| Mac (macOS 12 and newer) | `idle-relay-mac.zip` | Unpack it and open IdleRelay. If macOS refuses: System Settings, Privacy & Security, "Open Anyway" |
+| Linux | `idle-relay-linux` | `chmod +x idle-relay-linux && ./idle-relay-linux` |
+| Raspberry Pi | `idle-relay-pi`, or `idle-relay-pi-32bit` | `chmod +x idle-relay-pi && ./idle-relay-pi -headless -code AAAAA-AAAAA` |
 
 The warnings come because the files are not signed; a certificate costs money every year. `SHA256SUMS` in each release has the checksums, and you can build it yourself.
 
 ## Share it
 
-Several people can use one computer. Each opens their own IdleClient, makes a code there with "Add connection", "My own internet", and sends it to you. In AfkRelay, press "Add another person" and put it in; without a window, start it once with `-headless -code`. All their accounts then join from your IP address. You see who has what open and can disconnect each of them.
+Several people can use one computer. Each opens their own IdleClient, makes a code there with "Add connection", "My own internet", and sends it to you. In IdleRelay, press "Add another person" and put it in; without a window, start it once with `-headless -code`. All their accounts then join from your IP address. You see who has what open and can disconnect each of them.
 
 A server that bans your IP address bans everybody who uses it, so only add people you trust.
 
@@ -44,7 +44,7 @@ The website asks for connections, and these rules in [rules.go](rules.go) decide
 - **Only the people you connected.** The website only asks for connections of the users whose codes you put in. It connects to one website and shows one token for each of them, which can do nothing else.
 - **Only outwards.** It opens no port. Nothing on the internet can connect to your computer through it.
 
-It writes one file, `config.json` in the settings folder of your user, readable only by you: for each connection its token, its name and whose it is, and whether AfkRelay is paused. On Windows, WebView2, which draws the window, keeps its own files in `%LocalAppData%\afk-relay`. "Disconnect" removes the token here and on the website.
+It writes one file, `config.json` in the settings folder of your user, readable only by you: for each connection its token, its name and whose it is, and whether IdleRelay is paused. On Windows, WebView2, which draws the window, keeps its own files in `%LocalAppData%\idle-relay`. "Disconnect" removes the token here and on the website.
 
 ## What it needs
 

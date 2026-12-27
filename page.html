@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AfkRelay</title>
+<title>IdleRelay</title>
 <link rel="icon" href="/assets/icon.svg">
 <style>
 @font-face { font-family: Fredoka; src: url(/assets/fredoka.woff2); font-weight: 300 700 }
@@ -38,7 +38,7 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 </style>
 <main><div>
-  <header><img src="/assets/icon.svg" alt=""><h1>AfkRelay</h1><small id="name"></small></header>
+  <header><img src="/assets/icon.svg" alt=""><h1>IdleRelay</h1><small id="name"></small></header>
   <p id="error" class="error" role="alert" hidden></p>
   <form id="pair" class="card" hidden>
     <h2>Connect this computer</h2>
@@ -89,8 +89,8 @@ const since = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 function fail(text, where = 'error') { $(where).hidden = !text; write($(where), text || '') }
 async function ask(what, body, signal) {
-  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body), signal }).catch(() => { throw Error('AfkRelay does not run. Start it again.') })
-  if (r.status === 403) throw Error('Open this page from the program: start AfkRelay again.')
+  const r = await fetch('/api/' + what, { method: body ? 'POST' : 'GET', headers: { 'X-Secret': secret }, body: body && JSON.stringify(body), signal }).catch(() => { throw Error('IdleRelay does not run. Start it again.') })
+  if (r.status === 403) throw Error('Open this page from the program: start IdleRelay again.')
   const answer = await r.json()
   if (!r.ok) throw Error(answer.error)
   return answer
@@ -145,7 +145,7 @@ function show(s) {
     li.children[0].dataset.is = s.paused ? 'paused' : light; write(li.children[1].firstChild, whose(c)); write(li.children[1].lastChild, (c.user ? c.name + ' · ' : '') + state)
     li.children[2].ariaLabel = `Disconnect ${whose(c)}, ${c.name}`
   })
-  write($('total'), size(s.total) + ' since AfkRelay started'); $('total').hidden = s.total < 1000
+  write($('total'), size(s.total) + ' since IdleRelay started'); $('total').hidden = s.total < 1000
   $('none').hidden = s.streams.length > 0
   rows($('streams'), s.streams, x => x.id, (li, x) => { const a = el('span', x.label), c = all.find(c => c.key === x.who); a.append(el('small', (all.length > 1 && c ? whose(c) + ' · ' : '') + x.address)); li.append(a, el('small')) }, (li, x) => write(li.lastChild, since(x.since) + ', ' + size(x.up + x.down)))
   rows($('events'), [...s.events].reverse(), x => x.at + x.text, (li, x) => li.append(el('small', new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), el('span', x.text)), () => {})
@@ -153,7 +153,7 @@ function show(s) {
   $('startupRow').hidden = s.startup === null || fresh; $('startup').checked = Boolean(s.startup)
   write($('startupHint'), s.tray ? `Then it opens in the ${place}.` : 'Then it runs without opening this page.')
   $('tray').hidden = !s.window; write($('tray'), mac ? 'Keep in the menu bar' : 'Minimize to tray')
-  write($('stays'), s.window ? '' : `Closing this page does not stop AfkRelay.${s.tray ? ` Its icon is in the ${place}.` : ''}`)
+  write($('stays'), s.window ? '' : `Closing this page does not stop IdleRelay.${s.tray ? ` Its icon is in the ${place}.` : ''}`)
   write($('version'), `Version ${s.version} · ${s.site.replace(/^https?:\/\//, '')}`)
   $('error').dataset.gone && (delete $('error').dataset.gone, fail(''))
 }
@@ -169,11 +169,11 @@ function question(title, text, choices) {
   if (!$('ask').open) $('ask').showModal()
 }
 const leaves = () => now?.streams.length ? 'Accounts that use this connection leave the game.' : 'Accounts cannot connect through this computer until you start it again.'
-const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'AfkRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } })
+const toTray = () => act(null, 'tray'), quit = () => act(null, 'quit', {}, () => { over = true; clearInterval(timer); asking?.abort(); $('error').hidden = true; if (!now.window) { document.querySelector('main > div').replaceChildren(el('h1', 'IdleRelay is closed'), el('p', 'You can close this page.')); document.querySelector('footer').hidden = true } })
 /** The window calls this when somebody clicks its X. */
 function askToClose() {
-  window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.afk?.postMessage('asked')
-  question('Keep AfkRelay running?', `In the ${place} it goes on working. ${mac ? 'Its icon is at the top of the screen.' : 'Its icon is next to the clock, maybe behind the small arrow.'} When you quit: ${leaves()[0].toLowerCase()}${leaves().slice(1)}`, [['Cancel', 'quiet'], ['Quit', '', quit], [mac ? 'Keep in the menu bar' : 'Minimize to tray', 'main', toTray]])
+  window.chrome?.webview?.postMessage('asked'); window.webkit?.messageHandlers?.relay?.postMessage('asked')
+  question('Keep IdleRelay running?', `In the ${place} it goes on working. ${mac ? 'Its icon is at the top of the screen.' : 'Its icon is next to the clock, maybe behind the small arrow.'} When you quit: ${leaves()[0].toLowerCase()}${leaves().slice(1)}`, [['Cancel', 'quiet'], ['Quit', '', quit], [mac ? 'Keep in the menu bar' : 'Minimize to tray', 'main', toTray]])
 }
 function codeInput(id, where) { const n = $(id); n.oninput = () => { const at = n.selectionStart === n.value.length, clean = n.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); n.value = clean.length > 5 ? clean.slice(0, 5) + '-' + clean.slice(5) : clean; if (at) n.setSelectionRange(99, 99); fail('', where) } }
 const connect = (id, where, done) => e => { e.preventDefault(); if ($(id).value.length < 11) return fail('The code has 10 letters and digits.', where); act(e.submitter, 'pair', { code: $(id).value }, () => { $(id).value = ''; done?.() }, where) }
@@ -189,7 +189,7 @@ function leave(key) {
 $('toSite').onclick = $('choose').onclick = e => act(e.currentTarget, 'site')
 $('pause').onclick = () => act($('pause'), 'pause', { on: !now.paused })
 $('startup').onchange = () => act($('startup'), 'startup', { on: $('startup').checked })
-$('quit').onclick = () => question('Quit AfkRelay?', leaves(), [['Cancel', 'quiet'], ['Quit', 'main', quit]])
+$('quit').onclick = () => question('Quit IdleRelay?', leaves(), [['Cancel', 'quiet'], ['Quit', 'main', quit]])
 $('tray').onclick = toTray
 /** Asks what is new. The answer comes as soon as something is, so nothing has to be asked over and over. */
 async function follow() {

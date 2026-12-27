@@ -329,7 +329,7 @@ func (r *Relay) keep(k *link) {
 		case errors.As(err, &no) && (no.code == 403 || no.code == 426):
 			k.state, k.problem, wait = "refused", clean(no.reason), time.Hour
 		default:
-			k.state, k.problem = "connecting", "IdleClient cannot be reached right now. AfkRelay tries again by itself."
+			k.state, k.problem = "connecting", "IdleClient cannot be reached right now. IdleRelay tries again by itself."
 			if err != nil {
 				log.Print(err)
 			}
@@ -352,7 +352,7 @@ func (r *Relay) connect(k *link) error {
 	}
 	site := r.config.Site
 	r.mu.Unlock()
-	conn, err := call(site, map[string]string{"Upgrade": "afk-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version})
+	conn, err := call(site, map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version})
 	if err != nil {
 		return err
 	}
@@ -545,7 +545,7 @@ func (r *Relay) open(k *link, l *line, site, ticket, kind, address string, port 
 		}
 		return
 	}
-	in, err := call(site, map[string]string{"Upgrade": "afk-stream", "Authorization": "Bearer " + k.Token, "X-Ticket": ticket})
+	in, err := call(site, map[string]string{"Upgrade": "idle-stream", "Authorization": "Bearer " + k.Token, "X-Ticket": ticket})
 	if err != nil {
 		out.Close()
 		return

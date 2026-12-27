@@ -21,7 +21,7 @@ static Relay *relay;
 @implementation Relay
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
   NSMenu *bar = [NSMenu new], *app = [NSMenu new], *edit = [NSMenu new];
-  [app addItemWithTitle:@"Quit AfkRelay" action:@selector(quit:) keyEquivalent:@"q"].target = self;
+  [app addItemWithTitle:@"Quit IdleRelay" action:@selector(quit:) keyEquivalent:@"q"].target = self;
   // Without this menu, copy and paste do not work with the keyboard.
   edit.title = @"Edit";
   [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
@@ -37,12 +37,12 @@ static Relay *relay;
   self.says = [menu addItemWithTitle:@"Connecting ..." action:nil keyEquivalent:@""];
   self.says.enabled = NO;
   [menu addItem:NSMenuItem.separatorItem];
-  [menu addItemWithTitle:@"Open AfkRelay" action:@selector(open:) keyEquivalent:@""].target = self;
+  [menu addItemWithTitle:@"Open IdleRelay" action:@selector(open:) keyEquivalent:@""].target = self;
   self.pause = [menu addItemWithTitle:@"Pause" action:@selector(pauses:) keyEquivalent:@""];
   self.pause.target = self;
   [menu addItemWithTitle:@"Quit" action:@selector(quit:) keyEquivalent:@""].target = self;
   self.item.menu = menu;
-  self.item.button.title = @"AFK";
+  self.item.button.title = @"Idle";
   if (self.background) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   else [self open:nil];
 }
@@ -52,7 +52,7 @@ static Relay *relay;
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 480, 740)
                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                 backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = @"AfkRelay";
+    self.window.title = @"IdleRelay";
     self.window.releasedWhenClosed = NO;
     self.window.delegate = self;
     self.window.contentMinSize = NSMakeSize(380, 460);
@@ -61,7 +61,7 @@ static Relay *relay;
   if (!self.web) {
     WKWebViewConfiguration *how = [WKWebViewConfiguration new];
     how.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
-    [how.userContentController addScriptMessageHandler:self name:@"afk"];
+    [how.userContentController addScriptMessageHandler:self name:@"relay"];
     self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:how];
     self.web.navigationDelegate = self;
     self.window.contentView = self.web;
@@ -96,7 +96,7 @@ static Relay *relay;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
     if (self.asked || !self.window.visible) return;
     NSAlert *a = [NSAlert new];
-    a.messageText = @"Should AfkRelay go on running?";
+    a.messageText = @"Should IdleRelay go on running?";
     a.informativeText = @"Accounts that use this connection leave the game when you quit.";
     [a addButtonWithTitle:@"Keep in the menu bar"]; [a addButtonWithTitle:@"Quit"]; [a addButtonWithTitle:@"Cancel"];
     NSModalResponse r = [a runModal];
@@ -139,15 +139,15 @@ void setMenu(const char *text, int kind, int paused, int ready) {
     relay.says.title = says;
     relay.pause.title = paused ? @"Resume" : @"Pause";
     relay.pause.hidden = !ready;
-    relay.item.button.title = kind == 2 ? @"AFK ⏸" : kind == 1 ? @"AFK …" : @"AFK";
-    relay.item.button.toolTip = [@"AfkRelay: " stringByAppendingString:says];
+    relay.item.button.title = kind == 2 ? @"Idle ⏸" : kind == 1 ? @"Idle …" : @"Idle";
+    relay.item.button.toolTip = [@"IdleRelay: " stringByAppendingString:says];
   });
 }
 void showProblem(const char *text) {
   @autoreleasepool {
     [NSApplication sharedApplication];
     NSAlert *a = [NSAlert new];
-    a.messageText = @"AfkRelay";
+    a.messageText = @"IdleRelay";
     a.informativeText = @(text);
     [a runModal];
   }

@@ -21,13 +21,13 @@ func startupFile() string {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		return filepath.Join(home, "Library/LaunchAgents/net.xfirebox.afk-relay.plist")
+		return filepath.Join(home, "Library/LaunchAgents/net.xfirebox.idle-relay.plist")
 	case "linux":
 		base, err := os.UserConfigDir()
 		if err != nil {
 			return ""
 		}
-		return filepath.Join(base, "autostart/afk-relay.desktop")
+		return filepath.Join(base, "autostart/idle-relay.desktop")
 	}
 	return ""
 }
@@ -57,11 +57,11 @@ func startWithComputer(on bool) error {
 	if !on {
 		return os.Remove(file)
 	}
-	entry := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=AfkRelay\nExec=\"%s\" -background\n", strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(program))
+	entry := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=IdleRelay\nExec=\"%s\" -background\n", strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`, "%", "%%").Replace(program))
 	if runtime.GOOS == "darwin" {
 		entry = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Label</key><string>net.xfirebox.afk-relay</string><key>ProgramArguments</key><array><string>` + html.EscapeString(program) + `</string><string>-background</string></array><key>RunAtLoad</key><true/></dict></plist>
+<plist version="1.0"><dict><key>Label</key><string>net.xfirebox.idle-relay</string><key>ProgramArguments</key><array><string>` + html.EscapeString(program) + `</string><string>-background</string></array><key>RunAtLoad</key><true/></dict></plist>
 `
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
