@@ -5,6 +5,6 @@ A new AfkRelay, with a window of its own.
 - **It says what is going on:** the check, how many accounts use it, what is open, and what happened before.
 - Connecting: paste the code, the rest goes by itself.
 
-To update, quit the old version and start the new one. It stays connected, no new code needed.
+To update, just start the new version. It closes the old one and stays connected, no new code needed.
 
 The files are not signed, so Windows and macOS ask before they start them; the README says what to click.

@@ -37,7 +37,7 @@ func servePage(r *Relay, quit func(), open bool) (link string, already bool, err
 		if askOther(secret, open) {
 			return "", true, nil
 		}
-		if listener, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		if listener, err = listenAgain(); err != nil {
 			return "", false, err
 		}
 	}
@@ -48,20 +48,42 @@ func servePage(r *Relay, quit func(), open bool) (link string, already bool, err
 }
 
 // askOther finds out whether the program on our address is AfkRelay of this user, and lets it show its window.
+// Another version makes room instead: whoever starts a new version wants that one, and two of them would push each other out.
 func askOther(secret string, open bool) bool {
-	what, method := "status", "GET"
-	if open {
-		what, method = "open", "POST"
+	ask := func(method, what string) (version string, ok bool) {
+		request, _ := http.NewRequest(method, "http://"+pageAddress+"/api/"+what, strings.NewReader("{}"))
+		request.Header.Set("X-Secret", secret)
+		response, err := (&http.Client{Timeout: 3 * time.Second}).Do(request)
+		if err != nil {
+			return "", false
+		}
+		defer response.Body.Close()
+		var s struct{ Version string }
+		json.NewDecoder(response.Body).Decode(&s)
+		return s.Version, response.StatusCode == 200
+	}
+	other, ours := ask("GET", "status")
+	if !ours || !open {
+		return ours
+	}
+	if other == version {
 		letOthersComeForward()
+		ask("POST", "open")
+		return true
 	}
-	request, _ := http.NewRequest(method, "http://"+pageAddress+"/api/"+what, strings.NewReader("{}"))
-	request.Header.Set("X-Secret", secret)
-	response, err := (&http.Client{Timeout: 3 * time.Second}).Do(request)
-	if err != nil {
-		return false
+	ask("POST", "quit")
+	return false
+}
+
+// listenAgain waits until the other version is gone. When something else is there, any other port will do.
+func listenAgain() (net.Listener, error) {
+	for range 25 {
+		if l, err := net.Listen("tcp", pageAddress); err == nil {
+			return l, nil
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	response.Body.Close()
-	return response.StatusCode == 200
+	return net.Listen("tcp", "127.0.0.1:0")
 }
 
 func pageHandler(r *Relay, host, secret string, quit func()) http.Handler {
