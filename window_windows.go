@@ -199,6 +199,25 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 	winHandle.Store(0)
 }
 
+// webFolder is where WebView2 keeps its files, and the mark that says that it did not work.
+func webFolder() (folder, mark string) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	folder = filepath.Join(base, "afk-relay")
+	return folder, filepath.Join(folder, "window-failed")
+}
+
+func (w *window) canEmbed() bool {
+	if found, err := webviewloader.GetInstalledVersion(); err != nil || found == "" {
+		return false
+	}
+	_, mark := webFolder()
+	data, err := os.ReadFile(mark)
+	return err != nil || string(data) != version
+}
+
 // embed puts the page into the window, the first time it opens. A mark on the disk remembers when that did not work, and the next start uses the browser.
 func (w *window) embed() bool {
 	if w.web != nil {
@@ -209,18 +228,10 @@ func (w *window) embed() bool {
 	}
 	w.embedding = true
 	defer func() { w.embedding = false }()
-	if found, err := webviewloader.GetInstalledVersion(); err != nil || found == "" {
+	if !w.canEmbed() {
 		return false
 	}
-	base, err := os.UserCacheDir()
-	if err != nil {
-		return false
-	}
-	folder := filepath.Join(base, "afk-relay")
-	mark := filepath.Join(folder, "window-failed")
-	if data, err := os.ReadFile(mark); err == nil && string(data) == version {
-		return false
-	}
+	folder, mark := webFolder()
 	os.MkdirAll(folder, 0o700)
 	os.WriteFile(mark, []byte(version), 0o600)
 	web := edge.NewChromium()
@@ -257,7 +268,12 @@ func (w *window) embed() bool {
 }
 
 func (w *window) open() {
+	if w.web == nil && !w.embedding && w.canEmbed() { // the first time takes seconds on a slow computer: nobody should wonder whether it started
+		show.Call(w.handle, 5)
+		foreground.Call(w.handle)
+	}
 	if !w.embed() {
+		show.Call(w.handle, 0)
 		browse(w.link)
 		return
 	}
