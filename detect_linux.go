@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/hex"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -76,4 +78,59 @@ func inspectProcess(pid int32) (procInfo, bool) {
 		startedAt = info.ModTime()
 	}
 	return procInfo{args: args, cwd: cwd, startedAt: startedAt}, true
+}
+
+// gameConns returns the established TCP connections of these processes. A process that could not be read is missing.
+// /proc/<pid>/net/tcp lists those of everybody, so the sockets among the open files of the process pick its own.
+func gameConns(pids []int32) map[int32][]gameConn {
+	out := map[int32][]gameConn{}
+	for _, pid := range pids {
+		dir := filepath.Join("/proc", strconv.Itoa(int(pid)))
+		files, err := os.ReadDir(filepath.Join(dir, "fd"))
+		if err != nil {
+			continue
+		}
+		own := map[string]bool{}
+		for _, f := range files {
+			to, _ := os.Readlink(filepath.Join(dir, "fd", f.Name()))
+			if inode, ok := strings.CutPrefix(to, "socket:["); ok {
+				own[strings.TrimSuffix(inode, "]")] = true
+			}
+		}
+		v4, err4 := os.ReadFile(filepath.Join(dir, "net/tcp"))
+		v6, err6 := os.ReadFile(filepath.Join(dir, "net/tcp6"))
+		if err4 != nil && err6 != nil {
+			continue
+		}
+		conns := []gameConn{}
+		for line := range strings.Lines(string(v4) + string(v6)) {
+			// sl local_address rem_address st tx:rx tr:when retrnsmt uid timeout inode
+			f := strings.Fields(line)
+			if len(f) < 10 || f[3] != "01" || !own[f[9]] {
+				continue
+			}
+			local, ok := procAddr(f[1])
+			remote, ok2 := procAddr(f[2])
+			if ok && ok2 {
+				conns = append(conns, gameConn{local: local.Port(), remote: remote})
+			}
+		}
+		out[pid] = conns
+	}
+	return out
+}
+
+// procAddr reads "0100007F:1F90": the address in 32-bit words of this machine's byte order (little-endian on all we build for), then the port.
+func procAddr(s string) (netip.AddrPort, bool) {
+	host, port, _ := strings.Cut(s, ":")
+	raw, err := hex.DecodeString(host)
+	n, err2 := strconv.ParseUint(port, 16, 16)
+	if err != nil || err2 != nil || len(raw)%4 != 0 {
+		return netip.AddrPort{}, false
+	}
+	for i := 0; i < len(raw); i += 4 {
+		raw[i], raw[i+1], raw[i+2], raw[i+3] = raw[i+3], raw[i+2], raw[i+1], raw[i]
+	}
+	ip, ok := netip.AddrFromSlice(raw)
+	return netip.AddrPortFrom(ip.Unmap(), uint16(n)), ok
 }

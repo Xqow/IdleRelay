@@ -55,7 +55,11 @@ Every version is tried on real Windows and Mac desktops before it is released, s
 
 Off by default. While it is off, none of the detection code runs: no process checks, no timers, no goroutines, and no extra messages.
 
-If you turn it on under **Local Minecraft**, IdleRelay checks only running Java processes owned by your user via native OS APIs (`NtQueryInformationProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` on Windows, `libproc` and `sysctl` on macOS, `/proc` on Linux—no shell commands, no memory reading, no admin rights, no launcher token files). It extracts only the Minecraft Java player name (explicitly skipping `--accessToken` and zeroing buffers immediately) and sends only that player name to IdleClient so auto-reconnect pauses while you play locally, then waits your chosen delay (default 60 seconds) after you close the game. Works with the official launcher, Modrinth, CurseForge, Prism Launcher, MultiMC, and similar Java launchers. Bedrock Edition does not expose the signed-in account cleanly without reading protected system data, so IdleRelay does not detect it.
+If you turn it on under **Local Minecraft**, IdleRelay checks only running Java processes owned by your user via native OS APIs (`NtQueryInformationProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` on Windows, `libproc` and `sysctl` on macOS, `/proc` on Linux—no shell commands, no memory reading, no admin rights, no launcher token files). It extracts only the Minecraft Java player name (explicitly skipping `--accessToken` and zeroing buffers immediately) and sends only that player name to IdleClient so auto-reconnect pauses while you play locally, then waits your chosen delay (default 60 seconds) after you leave the server.
+
+An open game alone does not count, only one that is connected to a server: not the main menu, singleplayer or the server list. To tell, IdleRelay looks at the list of TCP connections your system keeps for that game (`GetExtendedTcpTable` on Windows, `libproc` on macOS, `/proc` on Linux). It leaves out websites (ports 80 and 443) and this computer itself, and sends no addresses anywhere. A server on port 80 or 443 is therefore not noticed, and a mod that keeps a connection of its own on another port looks like a server.
+
+Works with the official launcher, Modrinth, CurseForge, Prism Launcher, MultiMC, and similar Java launchers. Bedrock Edition does not expose the signed-in account cleanly without reading protected system data, so IdleRelay does not detect it.
 
 ## What it lets through
 

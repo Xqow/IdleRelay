@@ -3,6 +3,7 @@
 package main
 
 /*
+#include <arpa/inet.h>
 #include <libproc.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,11 +114,55 @@ static int read_proc_argv(int32_t pid, char **out_buf, int64_t *out_start, char 
 	*out_buf = copy;
 	return (int)argv_len;
 }
+
+typedef struct {
+	uint8_t addr[16];
+	int32_t v6;
+	uint16_t local_port;
+	uint16_t remote_port;
+} tcp_conn_t;
+
+// Lists the established TCP connections of an own-user process. Returns the count, or -1 on error. Caller must free *out_list.
+static int list_tcp_conns(int32_t pid, tcp_conn_t **out_list) {
+	int bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
+	if (bytes <= 0) return -1;
+	bytes += 64 * (int)sizeof(struct proc_fdinfo);
+	struct proc_fdinfo *fds = (struct proc_fdinfo *)malloc((size_t)bytes);
+	if (!fds) return -1;
+	bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, bytes);
+	if (bytes <= 0) {
+		free(fds);
+		return -1;
+	}
+	int count = bytes / (int)sizeof(struct proc_fdinfo), n = 0;
+	tcp_conn_t *res = (tcp_conn_t *)calloc((size_t)count + 1, sizeof(tcp_conn_t));
+	if (!res) {
+		free(fds);
+		return -1;
+	}
+	for (int i = 0; i < count; i++) {
+		if (fds[i].proc_fdtype != PROX_FDTYPE_SOCKET) continue;
+		struct socket_fdinfo so;
+		if (proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &so, sizeof(so)) != (int)sizeof(so)) continue;
+		if (so.psi.soi_kind != SOCKINFO_TCP || so.psi.soi_proto.pri_tcp.tcpsi_state != TSI_S_ESTABLISHED) continue;
+		struct in_sockinfo *in = &so.psi.soi_proto.pri_tcp.tcpsi_ini;
+		res[n].v6 = !(in->insi_vflag & INI_IPV4);
+		if (res[n].v6) memcpy(res[n].addr, &in->insi_faddr.ina_6, 16);
+		else memcpy(res[n].addr, &in->insi_faddr.ina_46.i46a_addr4, 4);
+		res[n].local_port = ntohs((uint16_t)in->insi_lport);
+		res[n].remote_port = ntohs((uint16_t)in->insi_fport);
+		n++;
+	}
+	free(fds);
+	*out_list = res;
+	return n;
+}
 */
 import "C"
 
 import (
 	"bytes"
+	"net/netip"
 	"time"
 	"unsafe"
 )
@@ -175,4 +220,28 @@ func inspectProcess(pid int32) (procInfo, bool) {
 		startedAt = time.Unix(int64(startSec), 0)
 	}
 	return procInfo{args: args, cwd: cwd, startedAt: startedAt}, true
+}
+
+// gameConns returns the established TCP connections of these processes. A process that could not be read is missing.
+func gameConns(pids []int32) map[int32][]gameConn {
+	out := map[int32][]gameConn{}
+	for _, pid := range pids {
+		var list *C.tcp_conn_t
+		n := int(C.list_tcp_conns(C.int32_t(pid), &list))
+		if n < 0 {
+			continue
+		}
+		conns := make([]gameConn, 0, n)
+		for _, c := range unsafe.Slice(list, n) {
+			raw := *(*[16]byte)(unsafe.Pointer(&c.addr))
+			ip := netip.AddrFrom16(raw).Unmap()
+			if c.v6 == 0 {
+				ip = netip.AddrFrom4([4]byte(raw[:4]))
+			}
+			conns = append(conns, gameConn{local: uint16(c.local_port), remote: netip.AddrPortFrom(ip, uint16(c.remote_port))})
+		}
+		C.free(unsafe.Pointer(list))
+		out[pid] = conns
+	}
+	return out
 }

@@ -6,11 +6,14 @@ package main
 // When turned on, it checks only Java processes owned by the current user using native OS APIs,
 // extracts only the Minecraft player name (never access tokens or passwords), and caches each
 // PID so steady-state CPU and memory use stay near zero.
+// An open game alone does not count: the player is reported only while the game holds a
+// connection to a server. Main menu, singleplayer and pings of the server list do not count.
 
 import (
 	"bufio"
 	"context"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +26,7 @@ const (
 	defaultLocalDelay = 60
 	maxLocalDelay     = 1800
 	localPollEvery    = 3 * time.Second
+	localConfirm      = 1500 * time.Millisecond // a ping of the server list is over by then; IdleClient retries 5 s after a kick at the earliest
 	maxLogBytes       = 64 * 1024
 	maxLogWait        = 60 * time.Second
 )
@@ -55,6 +59,19 @@ type procInfo struct {
 	startedAt time.Time
 }
 
+// gameConn is one established TCP connection of a game.
+type gameConn struct {
+	local  uint16 // port on this computer, to tell two connections to the same server apart
+	remote netip.AddrPort
+}
+
+// toServer says whether this can be a Minecraft server. Games also talk to websites (sign-in,
+// skins, Realms, mods) and to programs on this computer.
+func (c gameConn) toServer() bool {
+	ip, port := c.remote.Addr().Unmap(), c.remote.Port()
+	return ip.IsValid() && !ip.IsLoopback() && !ip.IsUnspecified() && port != 0 && port != 80 && port != 443
+}
+
 type cachedProc struct {
 	start     int64
 	isMC      bool
@@ -63,10 +80,41 @@ type cachedProc struct {
 	startedAt time.Time
 	firstSeen time.Time
 	resolved  bool
+	conns     map[gameConn]time.Time // connections to servers, and when each was first seen
+	online    bool
+}
+
+// connected takes in the current connections. online: one of them has lasted long enough to be
+// a game and not a ping. pending: one is still too new to tell.
+func (p *cachedProc) connected(now time.Time, found []gameConn, first bool) (pending bool) {
+	conns := map[gameConn]time.Time{}
+	p.online = false
+	for _, c := range found {
+		if !c.toServer() {
+			continue
+		}
+		since, known := p.conns[c]
+		if !known {
+			since = now
+			if first {
+				since = now.Add(-localConfirm) // was there before we looked: IdleClient must not rejoin meanwhile
+			}
+		}
+		conns[c] = since
+		if now.Sub(since) >= localConfirm {
+			p.online = true
+		} else {
+			pending = true
+		}
+	}
+	p.conns = conns
+	return pending && !p.online
 }
 
 type localScanner struct {
-	cache map[int32]*cachedProc
+	cache   map[int32]*cachedProc
+	looked  bool // the first scan is over
+	pending bool // look again soon: a connection may be a ping or a game
 }
 
 func newLocalScanner() *localScanner {
@@ -77,7 +125,7 @@ func (s *localScanner) scan() []localPlayer {
 	procs := listJavaProcs()
 	alive := make(map[int32]bool, len(procs))
 	now := time.Now()
-	seen := map[string]localPlayer{}
+	var games []int32
 
 	for _, p := range procs {
 		alive[p.pid] = true
@@ -113,12 +161,30 @@ func (s *localScanner) scan() []localPlayer {
 			}
 		}
 		if entry.isMC && entry.name != "" {
+			games = append(games, p.pid)
+		}
+	}
+
+	s.pending = false
+	seen := map[string]localPlayer{}
+	if len(games) > 0 {
+		conns := gameConns(games)
+		for _, pid := range games {
+			entry := s.cache[pid]
+			// Without an answer from the system, what we knew last still holds.
+			if found, ok := conns[pid]; ok && entry.connected(now, found, !s.looked) {
+				s.pending = true
+			}
+			if !entry.online {
+				continue
+			}
 			key := "java:" + strings.ToLower(entry.name)
 			if _, exists := seen[key]; !exists {
 				seen[key] = localPlayer{Kind: "java", Name: entry.name}
 			}
 		}
 	}
+	s.looked = true
 
 	for pid := range s.cache {
 		if !alive[pid] {
@@ -471,7 +537,13 @@ func (r *Relay) watchLocal(ctx context.Context) {
 		}
 	}
 	update(true)
-	tick := time.NewTicker(localPollEvery)
+	next := func() time.Duration {
+		if scanner.pending {
+			return localConfirm
+		}
+		return localPollEvery
+	}
+	tick := time.NewTimer(next())
 	defer tick.Stop()
 	for {
 		select {
@@ -479,6 +551,7 @@ func (r *Relay) watchLocal(ctx context.Context) {
 			return
 		case <-tick.C:
 			update(false)
+			tick.Reset(next())
 		}
 	}
 }

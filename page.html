@@ -84,10 +84,10 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
   </section>
   <section id="localCard" class="card" hidden>
     <h2>Local Minecraft</h2>
-    <label class="check"><input type="checkbox" id="detectLocal"><span>Pause auto-reconnect while playing on this PC<small>Accounts you play here wait until you close Minecraft. Only their player names are sent. Java only.</small></span></label>
+    <label class="check"><input type="checkbox" id="detectLocal"><span>Pause auto-reconnect while playing on this PC<small>Accounts you play here wait until you leave the server. Only their player names are sent. Java only.</small></span></label>
     <div id="localDetails" class="local-details" hidden>
       <div class="local-now"><i id="localLight" class="light"></i><span id="localNow"></span></div>
-      <div class="delay-row"><label for="localDelay">Wait after closing Minecraft:</label><input id="localDelay" class="num" type="number" min="0" max="1800" step="10" value="60"><span>seconds</span></div>
+      <div class="delay-row"><label for="localDelay">Wait after leaving the server:</label><input id="localDelay" class="num" type="number" min="0" max="1800" step="10" value="60"><span>seconds</span></div>
       <small>Default is 60 seconds (0 to 1800). You can still join by hand on IdleClient at any time.</small>
     </div>
   </section>
@@ -232,7 +232,7 @@ function show(s) {
   if (document.activeElement !== $('localDelay')) $('localDelay').value = String(loc.delay ?? 60)
   const playing = loc.players || []
   $('localLight').dataset.is = playing.length ? 'wait' : 'good'
-  write($('localNow'), playing.length ? `Playing locally: ${playing.map(p => p.name).join(', ')}. Auto-reconnect is paused.` : 'No local Minecraft Java instance detected right now.')
+  write($('localNow'), playing.length ? `Playing locally: ${playing.map(p => p.name).join(', ')}. Auto-reconnect is paused.` : 'No Minecraft Java on this PC is connected to a server right now.')
   // Startup & program info
   $('startupRow').hidden = s.startup === null || fresh; $('startup').checked = Boolean(s.startup)
   write($('startupHint'), s.tray ? `Then it opens in the ${place}.` : 'Then it runs without opening this page.')

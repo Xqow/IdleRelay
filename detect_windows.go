@@ -3,6 +3,9 @@
 package main
 
 import (
+	"encoding/binary"
+	"net/netip"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -102,4 +105,75 @@ func inspectProcess(pid int32) (procInfo, bool) {
 	cmdLine := syscall.UTF16ToString(u16)
 	args := splitWindowsCmdLine(cmdLine)
 	return procInfo{args: args, startedAt: startedAt}, true
+}
+
+var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
+
+// gameConns returns the established TCP connections of these processes, from the table that also
+// netstat shows. Opens no process and needs no admin rights. nil when Windows does not answer.
+func gameConns(pids []int32) map[int32][]gameConn {
+	v4, ok4 := tcpTable(windows.AF_INET)
+	v6, ok6 := tcpTable(windows.AF_INET6)
+	if !ok4 || !ok6 {
+		return nil
+	}
+	out := map[int32][]gameConn{}
+	for _, pid := range pids {
+		out[pid] = []gameConn{}
+	}
+	add := func(pid uint32, state uint32, local, remote []byte, addr []byte) {
+		const established = 5
+		if state != established || !slices.Contains(pids, int32(pid)) {
+			return
+		}
+		if ip, ok := netip.AddrFromSlice(addr); ok {
+			out[int32(pid)] = append(out[int32(pid)], gameConn{
+				local:  binary.BigEndian.Uint16(local),
+				remote: netip.AddrPortFrom(ip.Unmap(), binary.BigEndian.Uint16(remote)),
+			})
+		}
+	}
+	number := binary.LittleEndian.Uint32
+	// MIB_TCPROW_OWNER_PID: state, local address, local port, remote address, remote port, pid.
+	for r := range rows(v4, 24) {
+		add(number(r[20:]), number(r), r[8:], r[16:], r[12:16])
+	}
+	// MIB_TCP6ROW_OWNER_PID: local address (16), scope, port, remote address (16), scope, port, state, pid.
+	for r := range rows(v6, 56) {
+		add(number(r[52:]), number(r[48:]), r[20:], r[44:], r[24:40])
+	}
+	return out
+}
+
+// rows goes through a table: a count, then rows of this size.
+func rows(table []byte, size int) func(func([]byte) bool) {
+	return func(yield func([]byte) bool) {
+		if len(table) < 4 {
+			return
+		}
+		n := int(binary.LittleEndian.Uint32(table))
+		for table = table[4:]; n > 0 && len(table) >= size; n, table = n-1, table[size:] {
+			if !yield(table[:size]) {
+				return
+			}
+		}
+	}
+}
+
+func tcpTable(family uint32) ([]byte, bool) {
+	const connections = 4 // TCP_TABLE_OWNER_PID_CONNECTIONS
+	size := uint32(16 * 1024)
+	for range 5 {
+		buf := make([]byte, size)
+		code, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), connections, 0)
+		switch windows.Errno(code) {
+		case 0:
+			return buf, true
+		case windows.ERROR_INSUFFICIENT_BUFFER:
+			size += 4096 // it may have grown again by the next call
+		default:
+			return nil, false
+		}
+	}
+	return nil, false
 }

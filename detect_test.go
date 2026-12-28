@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -268,5 +270,82 @@ func TestUpdateCheckAndAutoOff(t *testing.T) {
 	}
 	if checks != 1 {
 		t.Fatalf("expected 1 check, got %d", checks)
+	}
+}
+
+func TestOnlyServersCount(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"203.0.113.5:25565": true, "192.168.1.20:25565": true, "[2001:db8::1]:25570": true,
+		"203.0.113.5:443": false, "203.0.113.5:80": false, "127.0.0.1:25565": false, "[::1]:4000": false, "[::ffff:127.0.0.1]:4000": false,
+	} {
+		if got := (gameConn{remote: netip.MustParseAddrPort(addr)}).toServer(); got != want {
+			t.Errorf("%s: got %v, want %v", addr, got, want)
+		}
+	}
+	server := gameConn{local: 50000, remote: netip.MustParseAddrPort("203.0.113.5:25565")}
+	again := gameConn{local: 50001, remote: server.remote}
+	web := gameConn{local: 50002, remote: netip.MustParseAddrPort("203.0.113.9:443")}
+	now := time.Now()
+	p := &cachedProc{}
+	step := func(what string, after time.Duration, first, online, pending bool, conns ...gameConn) {
+		t.Helper()
+		now = now.Add(after)
+		if got := p.connected(now, conns, first); got != pending || p.online != online {
+			t.Fatalf("%s: online=%v pending=%v, want %v %v", what, p.online, got, online, pending)
+		}
+	}
+	step("main menu", 0, true, false, false, web)
+	step("a ping", localPollEvery, false, false, true, web, server)
+	step("another ping", localConfirm, false, false, true, again)
+	step("pings over", localConfirm, false, false, false)
+	step("joins", localPollEvery, false, false, true, server)
+	step("plays", localConfirm, false, true, false, server, web)
+	step("pings nothing new while playing", localPollEvery, false, true, false, server, again)
+	step("left", localPollEvery, false, false, false, web)
+	p = &cachedProc{}
+	step("already playing when we start", 0, true, true, false, server)
+}
+
+// TestNativeGameConns reads real connections of a real process, this one, on each system.
+func TestNativeGameConns(t *testing.T) {
+	if !localDetectSupported {
+		t.Skip("local detection unsupported on this platform")
+	}
+	pid := int32(os.Getpid())
+	for _, where := range []string{"127.0.0.1:0", "[::1]:0"} {
+		l, err := net.Listen("tcp", where)
+		if err != nil {
+			if where[0] == '[' {
+				t.Logf("no IPv6 here: %v", err)
+				continue
+			}
+			t.Fatal(err)
+		}
+		defer l.Close()
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		want := gameConn{local: uint16(c.LocalAddr().(*net.TCPAddr).Port), remote: netip.MustParseAddrPort(l.Addr().String())}
+		has := func() bool {
+			found, ok := gameConns([]int32{pid})[pid]
+			if !ok {
+				t.Fatal("could not read the connections of this process")
+			}
+			for _, one := range found {
+				if one == want {
+					return true
+				}
+			}
+			return false
+		}
+		if !has() {
+			t.Fatalf("%v not found in %v", want, gameConns([]int32{pid}))
+		}
+		c.Close()
+		if has() {
+			t.Fatalf("%v is still there after closing it", want)
+		}
 	}
 }

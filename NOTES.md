@@ -1,3 +1,4 @@
-IdleRelay now installs itself.
+Local Minecraft now only counts when you are on a server.
 
-- **No install button to press:** open the download and it installs for your user and opens from there. Copies that were never installed install themselves after this update.
+- **Open is not playing:** the main menu, singleplayer and the server list no longer pause auto-reconnect. Only a game that is connected to a server does.
+- **The wait starts when you leave the server**, not when you close Minecraft.
