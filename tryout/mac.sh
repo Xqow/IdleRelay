@@ -11,11 +11,20 @@ ask pair '{"code":"AAAAA-AAAAA"}' > /dev/null; sleep 3; check connected '[[ $(as
 ask view '{"view":"updates"}' > /dev/null; sleep 2; screencapture -x shots/2-updates.png
 ask view '{"view":"main"}' > /dev/null; sleep 1
 ask pair '{"code":"BBBBB-BBBBB"}' > /dev/null; sleep 3; check 'a second person' '[[ $(ask status | grep -o "\"state\":\"on\"" | wc -l) -eq 3 ]]'; screencapture -x shots/2-two.png
-views() { pgrep -f com.apple.WebKit.WebContent | wc -l; }; memory() { footprint -p $pid 2>/dev/null | grep -o 'Footprint: [0-9]* [KM]B' | head -1; }
-open=$(views); echo "      window open: $(memory) and $open web processes"
+memory() { footprint -p $pid 2>/dev/null | grep -o 'Footprint: [0-9]* [KM]B' | head -1; }
+# The web processes of our window. Other programs on this Mac have some too, which come and go, so macOS is asked who each one belongs to.
+views() { python3 - $pid $(pgrep -f com.apple.WebKit.WebContent) <<'END'
+import ctypes, sys
+owner = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+app, *pages = map(int, sys.argv[1:])
+print(sum(owner(page) == owner(app) for page in pages))
+END
+}
+all() { pgrep -f com.apple.WebKit.WebContent | wc -l | tr -d ' '; }
+open=$(views); echo "      window open: $(memory) and $open web processes, $(all) on this Mac"; check 'the page is a process of its own' '[ $open -ge 1 ]'
 osascript -e 'tell application "System Events" to click button 1 of window 1 of process "IdleRelay"'; sleep 3; check 'the red button only asks' 'kill -0 $pid'; screencapture -x shots/2-close.png
 ask tray '{}' > /dev/null; sleep 2; check 'only in the menu bar, still running' 'kill -0 $pid && [[ $(ask status) == *\"state\":\"on\"* ]]'; screencapture -x shots/3-menubar.png
-sleep 18; echo "      in the menu bar: $(memory) and $(views) web processes"; check 'the page is gone from memory' '[ $(views) -lt $open ]'
+sleep 18; echo "      in the menu bar: $(memory) and $(views) web processes, $(all) on this Mac"; check 'the page is gone from memory' '[ $(views) -eq 0 ]'
 ask open '{}' > /dev/null; sleep 4; check 'and comes back' '[ $(views) -eq $open ]'; screencapture -x shots/4-again.png
 ask quit '{}' > /dev/null; sleep 3; check quits '! kill -0 $pid 2>/dev/null'
 start "$1" -background; sleep 4; check 'started in the menu bar' 'kill -0 $pid'; screencapture -x shots/5-background.png; ask quit '{}' > /dev/null; sleep 3; check 'quits again' '! kill -0 $pid 2>/dev/null'
