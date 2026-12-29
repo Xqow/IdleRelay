@@ -68,6 +68,17 @@ func menuPaused() { go theRelay.toggle() }
 //export menuQuits
 func menuQuits() { theQuit() }
 
+// macOS ends the program itself at a shutdown or logout, so this is the last moment.
+//
+//export macEnds
+func macEnds() { theRelay.goodbye() }
+
+//export macSleeps
+func macSleeps() { theRelay.sleep() }
+
+//export macWakes
+func macWakes() { go theRelay.wake() }
+
 func showWindow()           { C.openWindow() }
 func hideWindow()           { C.closeWindow() }
 func letOthersComeForward() {}

@@ -34,6 +34,7 @@ var iconWait []byte
 const (
 	wmDestroy, wmMove, wmSize, wmClose, wmSetFocus, wmGetMinMax, wmCommand, wmTimer = 0x2, 0x3, 0x5, 0x10, 0x7, 0x24, 0x111, 0x113
 	wmLeftUp, wmRightUp, wmBalloonClick, wmDpiChanged                               = 0x202, 0x205, 0x405, 0x2E0
+	wmEndSession, wmPower, powerSuspend, powerResume                                = 0x16, 0x218, 0x4, 0x12
 	wmTray, wmShow, wmHide, wmQuit, wmTrayNew                                       = 0x8001, 0x8002, 0x8003, 0x8004, 0x8005
 	timerTray, timerAsked, timerFree                                                = 1, 2, 3
 	menuOpen, menuPause, menuQuit                                                   = 11, 12, 13
@@ -52,6 +53,7 @@ var (
 	messageBox, allowForeground              = user32.NewProc("MessageBoxW"), user32.NewProc("AllowSetForegroundWindow")
 	systemDpi, workArea, isIconic, setPos    = user32.NewProc("GetDpiForSystem"), user32.NewProc("SystemParametersInfoW"), user32.NewProc("IsIconic"), user32.NewProc("SetWindowPos")
 	windowDpi                                = user32.NewProc("GetDpiForWindow")
+	suspendNotice                            = user32.NewProc("RegisterSuspendResumeNotification")
 	notifyIcon, solidBrush                   = shell32.NewProc("Shell_NotifyIconW"), gdi32.NewProc("CreateSolidBrush")
 	windowAttribute, moduleHandle            = dwmapi.NewProc("DwmSetWindowAttribute"), kernel32.NewProc("GetModuleHandleW")
 )
@@ -180,6 +182,9 @@ func runWindow(ctx context.Context, relay *Relay, link string, quit func(), back
 		return
 	}
 	winHandle.Store(w.handle)
+	if suspendNotice.Find() == nil { // also on computers with "modern standby", which tell nobody otherwise
+		suspendNotice.Call(w.handle, 0)
+	}
 	if dark() {
 		on := int32(1)
 		windowAttribute.Call(w.handle, 20, uintptr(unsafe.Pointer(&on)), 4)
@@ -486,6 +491,19 @@ func windowProc(handle, what, wp, lp uintptr) uintptr {
 			w.updateTray()
 		}
 		return 0
+	case wmEndSession: // Windows shuts down or the user signs out
+		if wp != 0 {
+			w.relay.goodbye()
+		}
+		return 0
+	case wmPower:
+		switch wp {
+		case powerSuspend:
+			w.relay.sleep()
+		case powerResume:
+			w.relay.wake()
+		}
+		return 1
 	case wmClose:
 		w.close()
 		return 0

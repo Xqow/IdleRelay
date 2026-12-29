@@ -62,6 +62,7 @@ type Relay struct {
 	removed      bool // the user removes the program
 	update       update
 	autoWake     chan struct{}
+	asleep       bool
 	localStop    func()
 	localPlayers []localPlayer
 	view         string
@@ -222,14 +223,19 @@ type line struct {
 	mu   sync.Mutex
 }
 
-func (l *line) send(value any) error {
+func (l *line) send(value any) error { return l.sendWithin(value, silence) }
+
+// farewell tells the website that this computer goes on purpose, so nobody is warned about a broken connection. Quickly: a shutdown does not wait.
+func (l *line) farewell() { l.sendWithin([]any{"bye"}, time.Second) }
+
+func (l *line) sendWithin(value any, most time.Duration) error {
 	body, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.conn.SetWriteDeadline(time.Now().Add(silence))
+	l.conn.SetWriteDeadline(time.Now().Add(most))
 	_, err = l.conn.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(body))), body...))
 	return err
 }
@@ -313,10 +319,47 @@ func (r *Relay) run(ctx context.Context) {
 	}
 	r.mu.Unlock()
 	<-ctx.Done()
+	r.goodbye()
 	r.mu.Lock()
 	r.stopLocalLocked()
 	r.mu.Unlock()
 	r.drop(nil)
+}
+
+func (r *Relay) lines() (all []*line) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, k := range r.links {
+		if k.line != nil {
+			all = append(all, k.line)
+		}
+	}
+	return all
+}
+
+// goodbye is for every end that is meant: quitting, an update, the computer shutting down.
+func (r *Relay) goodbye() {
+	for _, l := range r.lines() {
+		l.farewell()
+	}
+}
+
+// sleep runs when the computer goes to sleep. The lines stay as they are; one that opens again meanwhile says goodbye at once.
+func (r *Relay) sleep() {
+	r.mu.Lock()
+	r.asleep = true
+	r.mu.Unlock()
+	r.goodbye()
+}
+
+// wake opens every line anew: the old ones are dead or were given up.
+func (r *Relay) wake() {
+	r.mu.Lock()
+	r.asleep = false
+	r.mu.Unlock()
+	for _, l := range r.lines() {
+		l.conn.Close()
+	}
 }
 
 // keep keeps the line of one link open until it is removed.
@@ -367,7 +410,7 @@ func (r *Relay) connect(k *link) error {
 	detectLocal := r.config.DetectLocal
 	site := r.config.Site
 	r.mu.Unlock()
-	headers := map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version}
+	headers := map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version, "X-Goodbye": "1"}
 	if detectLocal {
 		headers["X-Local"] = "1"
 	}
@@ -386,6 +429,7 @@ func (r *Relay) connect(k *link) error {
 	r.notedFor(k, "Connected to IdleClient.")
 	late := r.config.Paused != (paused == "1") // pressed while it connected
 	sendLocal := r.config.DetectLocal
+	asleep := r.asleep
 	var players []localPlayer
 	var delay int
 	if sendLocal {
@@ -398,6 +442,9 @@ func (r *Relay) connect(k *link) error {
 	}
 	if sendLocal {
 		l.send([]any{"local", players, delay})
+	}
+	if asleep {
+		l.farewell()
 	}
 	done := make(chan struct{})
 	defer func() {
@@ -414,6 +461,9 @@ func (r *Relay) connect(k *link) error {
 		for {
 			select {
 			case <-k.ctx.Done():
+				if r.ctx.Err() != nil { // the program ends
+					l.farewell()
+				}
 				conn.Close()
 				return
 			case <-done:

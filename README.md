@@ -46,6 +46,7 @@ A server that bans your IP address bans everybody who uses it, so only add peopl
 - **Minimize to tray** (on a Mac: keep in the menu bar) closes the window and goes on working. The icon is there as long as the program runs; click it to open the window, right-click it to pause or quit. On Windows 11 it can be behind the small arrow next to the clock.
 - **The X** never decides for you: it asks whether to minimize or to quit.
 - **Start with this computer** is off until you turn it on.
+- **Switching off is fine.** When you quit, shut down or put the computer to sleep, IdleRelay tells IdleClient first, so you get no warning that the connection is broken. You get one when it disappears without a word, like when your internet goes down.
 
 On Linux it opens a page in your browser instead of a window. Closing that page does not stop the program, "Quit" does. Nobody but you can open the page. For a computer without a screen use `-headless`; `-pause` and `-resume` do the same there. `-help` lists the rest.
 

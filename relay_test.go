@@ -110,6 +110,9 @@ func TestSeveralPeople(t *testing.T) {
 	if heard(`Paul ["forgot"]`) {
 		t.Fatal("the other one has to stay")
 	}
+	if heard(`["bye"]`) {
+		t.Fatal("nothing has ended yet")
+	}
 	if err := r.pair("Old"); err != nil {
 		t.Fatal(err)
 	}
@@ -129,4 +132,47 @@ func TestWaitsForNews(t *testing.T) {
 	if now := r.wait(context.Background(), r.status().Change, 20*time.Millisecond); now != r.status().Change {
 		t.Fatal("nothing was new")
 	}
+}
+
+// Whoever switches their computer off on purpose is not warned that the connection is broken, so every meant end says goodbye.
+func TestSaysGoodbye(t *testing.T) {
+	site := &people{gone: map[string]bool{}}
+	server := httptest.NewServer(site)
+	defer server.Close()
+	config, err := loadConfig(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Site = server.URL
+	config.Connections = []*Connection{{Token: "Paul", Name: "PC"}}
+	r := newRelay(config)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan struct{})
+	go func() { r.run(ctx); close(done) }()
+	count := func() int {
+		site.mu.Lock()
+		defer site.mu.Unlock()
+		return strings.Count(strings.Join(site.heard, "\n"), `Paul ["bye"]`)
+	}
+	until := func(what string, check func() bool) {
+		t.Helper()
+		for range 500 {
+			if check() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal(what)
+	}
+	on := func() bool { return r.status().State == "on" && len(r.lines()) == 1 }
+	until("connected", on)
+	r.sleep()
+	until("sleeping says it", func() bool { return count() == 1 })
+	old := r.lines()[0]
+	r.wake()
+	until("a new line after waking", func() bool { return on() && r.lines()[0] != old })
+	stop()
+	<-done
+	until("quitting says it", func() bool { return count() >= 2 })
 }

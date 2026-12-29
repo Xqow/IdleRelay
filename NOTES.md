@@ -1,3 +1,3 @@
-IdleRelay now installs itself.
+Switching your computer off no longer counts as a broken connection.
 
-- **No install button to press:** open the download and it installs for your user and opens from there. Copies that were never installed install themselves after this update.
+- **IdleRelay says goodbye** when you quit it, when the computer shuts down and when it goes to sleep, so IdleClient sends no warning about that. You still hear when it disappears without a word, for example when your internet at home goes down.

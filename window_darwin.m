@@ -3,6 +3,9 @@
 
 void menuPaused(void);
 void menuQuits(void);
+void macEnds(void);
+void macSleeps(void);
+void macWakes(void);
 
 static void onMain(dispatch_block_t work) { dispatch_async(dispatch_get_main_queue(), work); }
 
@@ -31,6 +34,10 @@ static volatile int shows; // read from other threads
   [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
   for (NSMenu *m in @[ app, edit ]) { NSMenuItem *i = [NSMenuItem new]; i.submenu = m; [bar addItem:i]; }
   NSApp.mainMenu = bar;
+
+  NSNotificationCenter *power = NSWorkspace.sharedWorkspace.notificationCenter;
+  [power addObserver:self selector:@selector(sleeps:) name:NSWorkspaceWillSleepNotification object:nil];
+  [power addObserver:self selector:@selector(wakes:) name:NSWorkspaceDidWakeNotification object:nil];
 
   self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
   NSMenu *menu = [NSMenu new];
@@ -111,6 +118,9 @@ static volatile int shows; // read from other threads
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
   answer([a.request.URL.host isEqual:self.link.host] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
+- (void)sleeps:(NSNotification *)n { macSleeps(); }
+- (void)wakes:(NSNotification *)n { macWakes(); }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a { macEnds(); return NSTerminateNow; }
 - (void)pauses:(id)s { menuPaused(); }
 - (void)quit:(id)s { menuQuits(); }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v { [self open:nil]; return YES; }
