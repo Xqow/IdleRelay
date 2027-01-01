@@ -176,3 +176,31 @@ func TestSaysGoodbye(t *testing.T) {
 	<-done
 	until("quitting says it", func() bool { return count() >= 2 })
 }
+
+func TestControlGrace(t *testing.T) {
+	r := newRelay(&Config{Connections: []*Connection{{}, {}}})
+	a, b := r.links[0], r.links[1]
+	if a.session == "" || a.session == b.session {
+		t.Fatal("expected distinct sessions")
+	}
+	stopped := make(chan int, 3)
+	r.streams[1] = &stream{of: a, stop: func() { stopped <- 1 }}
+	r.streams[2] = &stream{of: b, stop: func() { stopped <- 2 }}
+	r.mu.Lock()
+	r.holdLocked(a, 10*time.Millisecond)
+	r.streams[3] = &stream{of: a, stop: func() { stopped <- 3 }}
+	r.mu.Unlock()
+	select {
+	case n := <-stopped:
+		if n != 1 {
+			t.Fatal(n)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stranded stream")
+	}
+	select {
+	case n := <-stopped:
+		t.Fatal(n)
+	case <-time.After(20 * time.Millisecond):
+	}
+}

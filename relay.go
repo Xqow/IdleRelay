@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	cryptoRand "crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
@@ -28,11 +29,12 @@ import (
 )
 
 const (
-	protocol    = "1"
-	mostStreams = 400
-	pingEvery   = 10 * time.Second
-	silence     = 35 * time.Second
-	patience    = 10 * time.Second
+	protocol     = "1"
+	mostStreams  = 400
+	pingEvery    = 10 * time.Second
+	silence      = 65 * time.Second
+	controlGrace = time.Minute
+	patience     = 10 * time.Second
 )
 
 type stream struct {
@@ -81,6 +83,8 @@ type Relay struct {
 type link struct {
 	*Connection
 	key     int64
+	session string // per pairing and process, never stored
+	expiry  *time.Timer
 	state   string
 	problem string
 	about   about
@@ -188,7 +192,7 @@ func newRelay(c *Config) *Relay {
 // add makes the link for a connection. The caller holds r.mu, or nobody else knows r yet.
 func (r *Relay) add(c *Connection) {
 	r.next++
-	k := &link{Connection: c, key: r.next, state: "connecting", stop: func() {}}
+	k := &link{Connection: c, session: cryptoRand.Text(), key: r.next, state: "connecting", stop: func() {}}
 	r.links = append(r.links, k)
 	if r.ctx != nil {
 		r.start(k)
@@ -411,7 +415,7 @@ func (r *Relay) connect(k *link) error {
 	detectLocal := r.config.DetectLocal
 	site := r.config.Site
 	r.mu.Unlock()
-	headers := map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version, "X-Goodbye": "1"}
+	headers := map[string]string{"Upgrade": "idle-relay", "Authorization": "Bearer " + k.Token, "X-Protocol": protocol, "X-Paused": paused, "X-System": system(), "X-Version": version, "X-Goodbye": "1", "X-Relay-Session": k.session}
 	if detectLocal {
 		headers["X-Local"] = "1"
 	}
@@ -425,6 +429,10 @@ func (r *Relay) connect(k *link) error {
 		r.mu.Unlock()
 		conn.Close()
 		return k.ctx.Err()
+	}
+	if k.expiry != nil {
+		k.expiry.Stop()
+		k.expiry = nil
 	}
 	k.line, k.state, k.problem, k.about = l, "on", "", about{}
 	r.notedFor(k, "Connected to IdleClient.")
@@ -453,8 +461,10 @@ func (r *Relay) connect(k *link) error {
 		conn.Close()
 		r.mu.Lock()
 		k.line = nil
+		// The control socket carries no game data. Give it time to reconnect
+		// independently. Expiry only closes streams from this interruption.
+		r.holdLocked(k, controlGrace)
 		r.mu.Unlock()
-		r.drop(k)
 	}()
 	go func() {
 		tick := time.NewTicker(pingEvery)
@@ -761,6 +771,34 @@ func (r *Relay) udp(s *stream, in, out net.Conn) {
 			return
 		}
 	}
+}
+
+// Caller holds r.mu. A stopped timer may already be waiting on the lock.
+func (r *Relay) holdLocked(k *link, grace time.Duration) {
+	var held []*stream
+	for _, s := range r.streams {
+		if s.of == k {
+			held = append(held, s)
+		}
+	}
+	if len(held) == 0 {
+		return
+	}
+	var expiry *time.Timer
+	expiry = time.AfterFunc(grace, func() {
+		r.mu.Lock()
+		expired := k.expiry == expiry
+		if expired {
+			k.expiry = nil
+		}
+		r.mu.Unlock()
+		if expired {
+			for _, s := range held {
+				s.stop()
+			}
+		}
+	})
+	k.expiry = expiry
 }
 
 // drop closes what is open: of one link, or everything.

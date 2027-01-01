@@ -41,6 +41,8 @@ A server that bans your IP address bans everybody who uses it, so only add peopl
 
 ## You decide when it runs
 
+If the control connection to IdleClient breaks, active games can keep running while it reconnects for up to a minute. A lost game connection or a server timeout still requires a rejoin.
+
 - **The window** shows whether you are connected, how many accounts use it, everything that is open right now, and what happened before.
 - **Pause** closes everything at once, and nothing gets through until you resume. It stays paused after a restart.
 - **Minimize to tray** (on a Mac: keep in the menu bar) closes the window and goes on working. The icon is there as long as the program runs; click it to open the window, right-click it to pause or quit. On Windows 11 it can be behind the small arrow next to the clock.

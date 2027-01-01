@@ -1,3 +1,1 @@
-- Find **Updates** beside your version and **Check for updates** at the bottom of every screen.
-- See connection status and live activity first, followed by people, history and settings.
-- Automatic updates check every 30 minutes, retry failures and respond to release announcements from IdleClient. You can still turn them off.
+IdleRelay can reconnect to IdleClient without interrupting games that still have a working connection. It keeps those connections for up to a minute while reconnecting. Pause, Quit and Disconnect still close them immediately.
