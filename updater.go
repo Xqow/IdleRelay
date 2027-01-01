@@ -1,12 +1,13 @@
 package main
 
 // When updates are looked for and when they take over. The update page shows each step.
-// Auto-update is lightweight: rare checks (about twice a day), no busy timers, and when
+// Auto-update is lightweight: periodic checks and release hints, no busy timers, and when
 // turned off no automatic checks run at all.
 
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"time"
 )
 
@@ -44,6 +45,18 @@ func (r *Relay) wakeAuto() {
 	case r.autoWake <- struct{}{}:
 	default:
 	}
+}
+
+// A release hint only advances the next GitHub check. Never accept a download
+// location from the site. Multiple users of one computer share this limit.
+func (r *Relay) releaseHint(v string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.config.NoUpdates || r.update.Ready || !newer(v, version) || time.Since(r.lastHint) < retryCheck {
+		return
+	}
+	r.lastHint = time.Now()
+	r.wakeAuto()
 }
 
 // check looks for a newer version on GitHub.
@@ -136,13 +149,14 @@ func (r *Relay) quiet() bool {
 	return r.config.Paused || len(r.streams)+r.pending == 0
 }
 
-// updates runs rare automatic checks only while AutoUpdate is enabled.
+// updates runs automatic checks only while AutoUpdate is enabled.
 // When AutoUpdate is off, no timers run and no automatic checks happen.
 func (r *Relay) updates(ctx context.Context, shown func() bool) {
 	if !released(version) {
 		return
 	}
 	nextWait := firstCheck
+	failures := 0
 	for {
 		r.mu.Lock()
 		auto, ready, since := !r.config.NoUpdates, r.update.Ready, r.update.since
@@ -154,6 +168,7 @@ func (r *Relay) updates(ctx context.Context, shown func() bool) {
 			case <-ctx.Done():
 				return
 			case <-r.autoWake:
+				nextWait = firstCheck
 				continue
 			}
 		}
@@ -183,6 +198,7 @@ func (r *Relay) updates(ctx context.Context, shown func() bool) {
 			return
 		case <-r.autoWake:
 			t.Stop()
+			nextWait = rand.N(30 * time.Second)
 			continue
 		case <-t.C:
 		}
@@ -193,7 +209,16 @@ func (r *Relay) updates(ctx context.Context, shown func() bool) {
 		if !stillAuto {
 			continue
 		}
-		r.check(ctx, true)
-		nextWait = nextCheck
+		err := r.check(ctx, true)
+		r.mu.Lock()
+		pending := r.update.Busy || r.update.State == "available"
+		r.mu.Unlock()
+		if err != nil || pending {
+			nextWait = min(nextCheck, retryCheck<<failures)
+			failures = min(4, failures+1)
+		} else {
+			failures = 0
+			nextWait = nextCheck
+		}
 	}
 }

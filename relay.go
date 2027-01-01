@@ -62,6 +62,7 @@ type Relay struct {
 	removed      bool // the user removes the program
 	update       update
 	autoWake     chan struct{}
+	lastHint     time.Time
 	asleep       bool
 	localStop    func()
 	localPlayers []localPlayer
@@ -538,6 +539,8 @@ func (r *Relay) heard(k *link, l *line, site string, m []json.RawMessage) {
 		}
 		r.touch()
 		r.mu.Unlock()
+	case text(m[0]) == "release" && len(m) > 1:
+		r.releaseHint(text(m[1]))
 	case text(m[0]) == "home" && len(m) > 1:
 		r.isHome(text(m[1]))
 	case text(m[0]) == "open" && len(m) > 5:

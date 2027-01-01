@@ -1,3 +1,3 @@
-Bedrock accounts can join more servers through IdleRelay.
-
-- **Fixed: "The server did not answer" on Bedrock** for servers that use the newer connection of the game (NetherNet), like Minehut. IdleRelay now lets it through.
+- Find **Updates** beside your version and **Check for updates** at the bottom of every screen.
+- See connection status and live activity first, followed by people, history and settings.
+- Automatic updates check every 30 minutes, retry failures and respond to release announcements from IdleClient. You can still turn them off.

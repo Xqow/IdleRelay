@@ -39,8 +39,17 @@ ul { list-style: none; padding: 0; display: grid } ul:empty { display: none } ul
 #people li { align-items: center } #people span { flex: 1 } #people .light { flex: none; width: 14px; height: 14px } #people button { min-height: 34px; padding: 0 12px 1px; font-size: 14px }
 #events li { justify-content: start } #events li > small { text-align: left; min-width: 60px; white-space: nowrap } #events { user-select: text }
 summary { cursor: pointer; font: 600 17px/1.2 Fredoka, 'Trebuchet MS', sans-serif } details.card { display: block } details[open] summary { margin-bottom: 8px }
-footer { background: var(--card); border-top: 1px solid var(--line); padding: 10px 14px 8px; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap } footer small { flex: 1; min-width: 0 }
-.ver-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 10px; font-size: 13.5px; font-weight: 700; margin-bottom: 0 }
+footer { background: var(--card); border-top: 1px solid var(--line); padding: 10px 14px 8px; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap } footer small { width: 100%; text-align: center } footer small:empty { display: none }
+footer button { font-size: 13.5px; min-height: 34px; padding: 0 10px }
+#verLabel { color: var(--soft) } #quit { margin-left: auto }
+@media (max-width: 540px) {
+  footer { justify-content: center }
+  #quit { margin-left: 0 }
+  footer:has(#tray:not([hidden])) #openUpdates, footer:has(#tray:not([hidden])) #updCheck { flex: 1 0 42%; justify-content: center }
+  footer:has(#tray:not([hidden])) #quit { flex-basis: 25% }
+}
+@media (max-width: 400px) { footer { padding: 8px; gap: 6px } footer button { padding-inline: 7px } }
+.ver-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 10px; font-size: 13.5px; font-weight: 800 }
 .ver-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); flex: none }
 .subhead { display: flex; align-items: center; gap: 8px } .subhead button { min-height: 34px; margin-bottom: 0 }
 dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 4px 0 var(--edge), 0 14px 44px #0007; padding: 20px; width: min(420px, calc(100vw - 32px)) } dialog::backdrop { background: #0007 } dialog > div, dialog > form { display: grid; gap: 12px } dialog .row { justify-content: end }
@@ -50,31 +59,21 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
 <div id="mainView">
   <header><img src="/assets/icon.svg" alt=""><h1>IdleRelay</h1><small id="name"></small></header>
   <p id="error" class="error" role="alert" hidden></p>
-  <section id="updateCard" class="card" hidden>
-    <h2 id="updateTitle"></h2>
-    <p id="updateText" class="hint"></p>
-    <div class="row"><button id="updateNow"></button><button id="updateDetails" class="quiet">Update settings</button></div>
-  </section>
-  <section id="installCard" class="card" hidden>
-    <h2>Install IdleRelay</h2>
-    <p id="installText" class="hint"></p>
-    <div class="row"><button id="install">Install on this computer</button></div>
-  </section>
   <form id="pair" class="card" hidden>
     <h2>Connect this computer</h2>
     <p id="notice" class="hint" hidden></p>
     <ol><li>On IdleClient, press "Add connection" and choose "My own internet".</li><li>Copy the code it shows and put it in here.</li></ol>
     <input id="code" class="code" type="text" aria-label="Code" autocomplete="off" spellcheck="false" placeholder="AAAAA-AAAAA" maxlength="24" required>
-    <div class="row"><button class="main">Connect</button><button type="button" id="toSite">Open IdleClient</button></div>
+    <div class="row"><button class="main">Connect</button><button type="button" id="toSite">Open IdleClient ↗</button></div>
   </form>
   <section id="status" class="card" hidden>
     <div class="now" role="status"><i id="light" class="light"></i><strong id="big" class="big"></strong><p id="says"></p></div>
-    <div class="row"><button id="choose" class="main">Choose accounts</button><button id="pause"></button></div>
+    <div class="row"><button id="choose" class="main">Choose accounts on IdleClient ↗</button><button id="pause"></button></div>
   </section>
-  <section id="uses" class="card" hidden>
-    <h2>Who uses it</h2>
-    <ul id="people"></ul>
-    <div class="row"><button id="more">Add another person</button></div>
+  <section id="updateCard" class="card" hidden>
+    <h2 id="updateTitle"></h2>
+    <p id="updateText" class="hint"></p>
+    <div class="row"><button id="updateNow"></button><button id="updateDetails" class="quiet">Update settings</button></div>
   </section>
   <section id="open" class="card" hidden>
     <h2>Open right now</h2>
@@ -82,6 +81,12 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
     <p id="none" class="hint">Nothing. When your accounts join a server, you see it here.</p>
     <small id="total"></small>
   </section>
+  <section id="uses" class="card" hidden>
+    <h2>Who uses it</h2>
+    <ul id="people"></ul>
+    <div class="row"><button id="more">Add another person</button></div>
+  </section>
+  <details class="card" id="happened"><summary>What happened</summary><ul id="events"></ul></details>
   <section id="localCard" class="card" hidden>
     <h2>Local Minecraft</h2>
     <label class="check"><input type="checkbox" id="detectLocal"><span>Pause auto-reconnect while playing on this PC<small>Accounts you play here wait until you close Minecraft. Only their player names are sent. Java only.</small></span></label>
@@ -91,18 +96,22 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
       <small>Default is 60 seconds (0 to 1800). You can still join by hand on IdleClient at any time.</small>
     </div>
   </section>
-  <details class="card" id="happened"><summary>What happened</summary><ul id="events"></ul></details>
-  <section class="card">
-    <h2>What gets through</h2>
-    <p class="hint">Only Minecraft, only for the IdleClient users you connected, and only to servers on the internet. This program blocks everything else, whatever the website asks for: your home network, this computer, all other sites.</p>
+  <section id="installCard" class="card" hidden>
+    <h2>Install IdleRelay</h2>
+    <p id="installText" class="hint"></p>
+    <div class="row"><button id="install">Install on this computer</button></div>
   </section>
   <section class="card">
-    <h2>This program</h2>
+    <h2>App settings</h2>
     <label class="check" id="startupRow" hidden><input type="checkbox" id="startup"><span>Start with this computer<small id="startupHint"></small></span></label>
     <small id="version"></small>
     <small id="place"></small>
     <div class="row"><button id="uninstall" class="quiet" hidden>Remove IdleRelay</button></div>
   </section>
+  <details class="card">
+    <summary>What gets through</summary>
+    <p class="hint">Only Minecraft, only for the IdleClient users you connected, and only to servers on the internet. This program blocks everything else, whatever the website asks for: your home network, this computer, all other sites.</p>
+  </details>
 </div>
 <div id="updatesView" hidden>
   <div class="subhead"><button id="backMain" class="quiet" type="button">← Back</button><h1>Updates</h1></div>
@@ -111,19 +120,20 @@ dialog { margin: auto; border: 0; border-radius: 20px; background: var(--card); 
     <div class="now" role="status"><i id="updLight" class="light"></i><strong id="updBig" class="big"></strong><p id="updSays"></p></div>
     <small id="updVersion"></small>
     <small id="updPlace"></small>
-    <div class="row"><button id="updCheck" type="button">Check for updates</button><button id="updGo" class="main" type="button" hidden></button></div>
+    <div class="row" id="updActions" hidden><button id="updGo" class="main" type="button" hidden></button></div>
   </section>
   <section class="card">
     <h2>Automatic updates</h2>
-    <label class="check"><input type="checkbox" id="auto"><span>Update automatically<small>Checks GitHub rarely (about twice a day) and restarts when nothing is open and this window is away, or after a day at most. Turn this off to only check when you press the button above.</small></span></label>
+    <label class="check"><input type="checkbox" id="auto"><span>Update automatically<small>Checks GitHub every 30 minutes and when IdleClient announces a release. Restarts when idle with the window closed, or after a day. Turn this off for manual updates only.</small></span></label>
   </section>
 </div>
 </main>
 <footer>
-  <button id="openUpdates" class="quiet ver-btn" type="button" title="Updates"><i id="verDot" class="ver-dot" hidden></i><span id="verLabel"></span></button>
-  <small id="stays"></small>
+  <button id="openUpdates" class="ver-btn" type="button" aria-controls="updatesView" title="Open update settings"><i id="verDot" class="ver-dot" hidden></i>Updates <span id="verLabel"></span><span aria-hidden="true">›</span></button>
+  <button id="updCheck" type="button">Check for updates</button>
   <button id="quit" class="quiet">Quit</button>
   <button id="tray" hidden></button>
+  <small id="stays"></small>
 </footer>
 <dialog id="ask" aria-labelledby="askTitle"><div><strong class="big" id="askTitle"></strong><p id="askText"></p><div class="row" id="askButtons"></div></div></dialog>
 <dialog id="share" aria-labelledby="shareTitle"><form>
@@ -146,6 +156,8 @@ function fail(text, where = 'error') { $(where).hidden = !text; write($(where), 
 function setPageView(v) {
   pageView = v === 'updates' ? 'updates' : 'main'
   $('mainView').hidden = pageView !== 'main'
+  $('openUpdates').setAttribute('aria-expanded', String(pageView === 'updates'))
+  $('openUpdates').title = pageView === 'updates' ? 'Back to IdleRelay' : 'Open update settings'
   $('updatesView').hidden = pageView !== 'updates'
   if (pageView === 'updates') fail('', 'updError')
   document.querySelector('main').scrollTop = 0
@@ -183,7 +195,7 @@ function saysUpdate(s) {
   if (u.state === 'checking') return ['wait', 'Checking for updates ...', 'Asking GitHub for the newest version.']
   if (u.state === 'updating') return ['wait', `Updating to ${u.newer} ...`, 'Downloading and checking the new version.']
   if (u.ready || u.state === 'ready') return ['good', `Version ${u.newer} is ready`, `A restart takes a few seconds${s.streams.length ? '. Accounts that use this connection leave the game and join again' : ''}.` + (s.autoUpdate ? ' Otherwise it happens by itself once nothing is open and this window is away, or after a day.' : '')]
-  if (u.state === 'available' || u.newer) return ['wait', `Version ${u.newer} is available`, 'Press Update to download and restart into the new version.' + checked]
+  if (u.state === 'available') return ['wait', `Version ${u.newer} is available`, 'Press Update to download and restart into the new version.' + checked]
   if (u.state === 'failed') return ['bad', 'Update check failed', (u.note || 'Could not check for updates.') + checked]
   if (u.state === 'upToDate') return ['good', 'Up to date', `Version ${s.version} is the newest version.` + checked]
   return ['good', `Version ${s.version}`, (s.autoUpdate ? 'Automatic updates are on. ' : 'Automatic updates are off. ') + 'Press Check for updates to look now.']
@@ -247,17 +259,18 @@ function show(s) {
   const u = s.update || {}
   const verShort = /^\d/.test(s.version) ? 'v' + s.version : s.version
   $('verDot').hidden = !u.newer
-  write($('verLabel'), u.newer ? `${verShort} · Update` : verShort)
+  write($('verLabel'), verShort)
   $('updateCard').hidden = !u.newer
   write($('updateTitle'), `Version ${u.newer} is ${u.ready ? 'ready' : u.busy ? 'on its way' : 'available'}`)
-  write($('updateText'), u.ready ? `A restart takes a few seconds${s.streams.length ? '. Accounts that use this connection leave the game and join again' : ''}.` + (s.autoUpdate ? ' Otherwise it happens by itself once nothing is open and this window is away, or after a day.' : '') : u.busy ? 'Downloading.' : 'Automatic updates are off.')
+  write($('updateText'), saysUpdate(s)[2])
   write($('updateNow'), u.ready ? 'Restart now' : 'Update'); $('updateNow').disabled = Boolean(u.busy)
   const [uLight, uBig, uSays] = saysUpdate(s)
   $('updLight').dataset.is = uLight; write($('updBig'), uBig); write($('updSays'), uSays)
   write($('updVersion'), `Current version: ${s.version} · Source: github.com/Xqow/IdleRelay`)
   write($('updPlace'), (s.installed ? 'Installed in ' : 'Not installed. Running from ') + s.place)
-  $('updCheck').disabled = Boolean(u.busy)
-  $('updGo').hidden = !u.newer && !u.ready
+  $('updCheck').disabled = Boolean(u.busy || u.ready)
+  write($('updCheck'), u.ready ? 'Update ready' : u.busy ? (u.state === 'checking' ? 'Checking…' : 'Updating…') : 'Check for updates')
+  $('updActions').hidden = $('updGo').hidden = !u.newer && !u.ready
   write($('updGo'), u.ready ? 'Restart now' : u.state === 'updating' ? 'Updating ...' : `Update to ${u.newer}`)
   $('updGo').disabled = Boolean(u.busy)
   $('error').dataset.gone && (delete $('error').dataset.gone, fail(''))
@@ -299,7 +312,7 @@ $('openUpdates').onclick = () => setPageView(pageView === 'updates' ? 'main' : '
 $('updateDetails').onclick = () => setPageView('updates')
 $('backMain').onclick = () => setPageView('main')
 $('updateNow').onclick = () => act($('updateNow'), 'update')
-$('updCheck').onclick = () => act($('updCheck'), 'check', {}, null, 'updError')
+$('updCheck').onclick = async () => { setPageView('updates'); await act($('updCheck'), 'check', {}, null, 'updError'); $('updCheck').disabled = Boolean(now?.update?.busy || now?.update?.ready) }
 $('updGo').onclick = () => act($('updGo'), 'update', {}, null, 'updError')
 $('auto').onchange = () => act($('auto'), 'auto', { on: $('auto').checked }, null, 'updError')
 function saveLocal() {

@@ -69,3 +69,28 @@ func TestUpdate(t *testing.T) {
 		t.Fatal("left behind", left)
 	}
 }
+
+func TestReleaseHint(t *testing.T) {
+	old := version
+	defer func() { version = old }()
+	version = "2.6.0"
+	r := newRelay(&Config{NoUpdates: true})
+	r.releaseHint("2.7.0")
+	r.config.NoUpdates = false
+	r.releaseHint("2.6.0")
+	r.releaseHint("2.5.1")
+	r.releaseHint("https://example.com")
+	if len(r.autoWake) != 0 {
+		t.Fatal("ignored hint woke updater")
+	}
+	r.releaseHint("2.6.1")
+	select {
+	case <-r.autoWake:
+	default:
+		t.Fatal("no release check")
+	}
+	r.releaseHint("2.6.2")
+	if len(r.autoWake) != 0 {
+		t.Fatal("duplicate check")
+	}
+}
