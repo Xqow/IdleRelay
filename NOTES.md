@@ -1,3 +1,3 @@
-Switching your computer off no longer counts as a broken connection.
+Bedrock accounts can join more servers through IdleRelay.
 
-- **IdleRelay says goodbye** when you quit it, when the computer shuts down and when it goes to sleep, so IdleClient sends no warning about that. You still hear when it disappears without a word, for example when your internet at home goes down.
+- **Fixed: "The server did not answer" on Bedrock** for servers that use the newer connection of the game (NetherNet), like Minehut. IdleRelay now lets it through.

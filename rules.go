@@ -3,6 +3,7 @@ package main
 // What this program lets through. The website asks for connections, but these rules decide, and nothing it sends can change them.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -10,7 +11,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
+	"regexp"
 	"time"
 )
 
@@ -171,9 +174,55 @@ func tlsName(b []byte) (string, verdict) {
 	return name, yes
 }
 
+// The two web requests of NetherNet, the way Bedrock connects since 1.26.60: what a server is, and the exchange that starts a connection.
+var netherRequest = regexp.MustCompile(`^(GET /v1/join(\?[A-Za-z0-9.&=_-]{0,100})?|POST /v1/join/[0-9]{1,20}) HTTP/1\.1\r\n`)
+
+// isWeb says whether the first bytes look like the start of a web request that could be one of NetherNet.
+func isWeb(b []byte) bool {
+	for _, m := range []string{"GET ", "POST "} {
+		if n := min(len(b), len(m)); n > 0 && string(b[:n]) == m[:n] {
+			return true
+		}
+	}
+	return false
+}
+
+// netherStart lets a web request through only when it is one of NetherNet. It waits for all of its headers, which name the server.
+func netherStart(b []byte) verdict {
+	end := bytes.Index(b, []byte("\r\n\r\n"))
+	switch {
+	case len(b) > 0 && !isWeb(b) || end > 4096 || end < 0 && len(b) > 4096:
+		return no
+	case end < 0:
+		return more
+	case netherRequest.Match(b):
+		return yes
+	}
+	return no
+}
+
+// serverName is the name that a web request asks for, or nothing when it asks for a number.
+func serverName(b []byte) string {
+	request, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(b)))
+	if err != nil {
+		return ""
+	}
+	name, _, err := net.SplitHostPort(request.Host)
+	if err != nil {
+		name = request.Host
+	}
+	if net.ParseIP(name) != nil {
+		return ""
+	}
+	return name
+}
+
 // start decides about the first bytes of a TCP connection to this port.
 func start(b []byte, port int) verdict {
 	if port != 443 {
+		if isWeb(b) {
+			return netherStart(b)
+		}
 		return tcpStart(b)
 	}
 	name, v := tlsName(b)

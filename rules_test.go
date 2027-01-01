@@ -66,6 +66,31 @@ func TestOnlyMinecraft(t *testing.T) {
 			t.Errorf("%q got through on 443", b[:10])
 		}
 	}
+	ask := func(line string) []byte {
+		return []byte(line + " HTTP/1.1\r\nHost: play.example.net:19132\r\nConnection: close\r\n\r\n")
+	}
+	for _, line := range []string{"GET /v1/join", "GET /v1/join?version=1.26.70&protocol=2259&platform=12", "POST /v1/join/12345678901234567890"} {
+		b := ask(line)
+		if start(b, 19132) != yes || netherStart(b) != yes {
+			t.Error(line, "is refused")
+		}
+		for i := 0; i < len(b); i++ { // arriving in small pieces
+			if start(b[:i], 19132) == no || netherStart(b[:i]) == no {
+				t.Error(line, "is refused after", i, "bytes")
+			}
+		}
+		if serverName(b) != "play.example.net" {
+			t.Error("the name of the server is", serverName(b))
+		}
+	}
+	for _, line := range []string{"GET /v1/joins", "GET /v1/join/../admin", "POST /v1/join", "POST /v1/join/abc", "DELETE /v1/join/1", "GET http://example.net/v1/join"} {
+		if start(ask(line), 19132) == yes || netherStart(ask(line)) == yes {
+			t.Error(line, "got through")
+		}
+	}
+	if netherStart(greeting("x", 2)) == yes || netherStart(hello(t, "example.net")) == yes || start(ask("GET /v1/join"), 443) == yes {
+		t.Error("something else got through where only NetherNet may")
+	}
 	magic := func(id byte, skip int) []byte {
 		return append(append([]byte{id}, make([]byte, skip)...), append(raknetMagic, 1, 2, 3)...)
 	}

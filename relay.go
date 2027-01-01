@@ -600,7 +600,7 @@ func (r *Relay) open(k *link, l *line, site, ticket, kind, address string, port 
 	}
 	r.mu.Unlock()
 	switch {
-	case err != nil || kind != "tcp" && kind != "udp" || strings.ContainsAny(ticket, "\r\n"):
+	case err != nil || kind != "tcp" && kind != "tls" && kind != "udp" || strings.ContainsAny(ticket, "\r\n"):
 		r.note("Refused a connection to %s:%d: only Minecraft servers on the internet are allowed.", clean(address), port)
 		fail(errRefused.Error())
 		return
@@ -610,6 +610,10 @@ func (r *Relay) open(k *link, l *line, site, ticket, kind, address string, port 
 	case full:
 		fail("The relay is full.")
 		return
+	}
+	secured := kind == "tls" // a TCP connection that this program encrypts, so that it can read what goes out
+	if secured {
+		kind = "tcp"
 	}
 	out, err := net.DialTimeout(kind+"4", net.JoinHostPort(address, strconv.Itoa(port)), patience)
 	if u, ok := out.(*net.UDPConn); ok && err == nil {
@@ -645,7 +649,7 @@ func (r *Relay) open(k *link, l *line, site, ticket, kind, address string, port 
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(r.streams, s.ID); r.touch(); r.mu.Unlock() }()
 	if kind == "tcp" {
-		r.tcp(s, in, out, port)
+		r.tcp(s, in, out, port, secured)
 	} else {
 		r.udp(s, in, out)
 	}
@@ -663,14 +667,18 @@ func (c counter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func (r *Relay) tcp(s *stream, in, out net.Conn, port int) {
+func (r *Relay) tcp(s *stream, in, out net.Conn, port int, secured bool) {
 	// Nothing leaves before it is clear that this is Minecraft.
+	rule := func(b []byte) verdict { return start(b, port) }
+	if secured {
+		rule = netherStart // the only thing Minecraft asks over an encrypted connection to a server
+	}
 	first, part := []byte{}, make([]byte, 4096)
 	in.SetReadDeadline(time.Now().Add(15 * time.Second))
 	for v := more; v != yes; {
 		n, err := in.Read(part)
 		first = append(first, part[:n]...)
-		if v = start(first, port); v == no || v == more && (err != nil || len(first) > 20000) {
+		if v = rule(first); v == no || v == more && (err != nil || len(first) > 20000) {
 			if len(first) > 0 {
 				r.note("Closed a connection to %s: it was not Minecraft.", s.Address)
 			}
@@ -678,6 +686,16 @@ func (r *Relay) tcp(s *stream, in, out net.Conn, port int) {
 		}
 	}
 	in.SetReadDeadline(time.Time{})
+	if secured {
+		// Minecraft servers have certificates of their own making or none that fit, and the game does not check them. The login itself is signed.
+		server := tls.Client(out, &tls.Config{ServerName: serverName(first), InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
+		ctx, cancel := context.WithTimeout(context.Background(), patience)
+		defer cancel()
+		if server.HandshakeContext(ctx) != nil {
+			return
+		}
+		out = server
+	}
 	up, down := counter{out, &s.Up, &r.total}, counter{in, &s.Down, &r.total}
 	if _, err := io.Copy(up, bytes.NewReader(first)); err != nil {
 		return

@@ -62,7 +62,7 @@ If you turn it on under **Local Minecraft**, IdleRelay checks only running Java 
 
 The website asks for connections, and these rules in [rules.go](rules.go) decide. Nothing the website sends can change them.
 
-- **Only Minecraft.** The first bytes of a connection must be those of the Minecraft protocol, Java or Bedrock. The one exception is `sessionserver.mojang.com`, which Java accounts ask whether they may join.
+- **Only Minecraft.** The first bytes of a connection must be those of the Minecraft protocol, Java or Bedrock; that includes the two web requests (`/v1/join`) with which newer Bedrock servers are asked and joined. Where a server wants those encrypted, IdleRelay does the encrypting, so it can still read what it sends. The one exception is `sessionserver.mojang.com`, which Java accounts ask whether they may join.
 - **Only the internet.** Private and local addresses, this computer and your own public address are refused. It cannot reach your router, printer or other computers.
 - **Only the people you connected.** The website only asks for connections of the users whose codes you put in. It connects to one website and shows one token for each of them, which can do nothing else.
 - **Only outwards.** It opens no port. Nothing on the internet can connect to your computer through it.
